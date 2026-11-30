@@ -4,7 +4,7 @@
 
 This chapter tests the models of Chapter~\ref{ch:sigma_selection} against measurement, to establish how far each can be trusted when it is used to choose a configuration. A model is useful for selection if it ranks configurations in the same order as their measured cost, even where its absolute values are off, so each comparison asks both whether the predicted values agree with measurement and whether the predicted optimum lies where the measured one does.
 
-The chapter follows the order of the models. It first validates the two costs of the upsampling factor. It then confirms that spreading is limited by memory bandwidth on a machine whose cores are all in use, the assumption on which the models of the spreader parameters rest, and compares the predicted subgrid size, memory traffic and cache limit of the bins with measurement. Finally, it evaluates the selection algorithm built on these models against the library defaults on a set of test transforms that differ from the reference transform the models were developed on.
+The chapter follows the order of the models. It first validates the two costs of the upsampling factor. It then compares the predicted subgrid size, memory traffic and cache limit of the bins with measurement. Finally, it evaluates the selection algorithm built on these models against the library defaults on a set of test transforms that differ from the reference transform the models were developed on.
 
 \section{Upsampling factor}
 
@@ -52,22 +52,6 @@ $1/\log_2 \tilde{N}$ trend.
     precision, single- and~\mbox{multithreaded}.}
     \label{fig:ducc_fft_scaling}
 \end{figure}
-
-\section{Spreading Is Memory Bound}
-\label{sec:memory_bound}
-
-To find out what limits the spreading stage, the reference transform (Section~\ref{sec:workload}) was run with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads, and two quantities were recorded over the spreading loop alone. The first is the traffic between the processor and main memory, read from the memory controllers' own counters of 64-byte line reads and writes; divided by the wall time of the loop it gives the DRAM bandwidth the stage consumes. The second is the number of instructions the threads retire per cycle (IPC), read from each thread's core counters around the gather, spread and add steps. Multiplied by the thread count, IPC becomes the instruction throughput of the whole processor. Each point is the median of three runs. Figure~\ref{fig:memory_bound} shows both quantities.
-
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=0.85\textwidth]{figures/memory_bound/scaling.pdf}
-    \caption{DRAM bandwidth (top) and summed IPC (bottom) of the spreading stage against thread count, reference transform. Dotted: one thread scaled linearly; shaded: two hardware threads per core.}
-    \label{fig:memory_bound}
-\end{figure}
-
-Figure~\ref{fig:memory_bound} shows that spreading scales almost linearly up to four threads. Beyond that it falls below linear scaling, and above ten threads its DRAM bandwidth saturates at about $30$\,GB/s, as the roofline model~\cite{williams2009roofline} predicts for a bandwidth-bound kernel. Between ten and twelve threads spreading becomes slower still. At that point the subgrid addition switches from a critical section to a lock-free algorithm~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, which guarantees system-wide progress regardless of how the threads are scheduled, but executes more instructions for every grid cell it updates.
-
-Above about twelve threads, therefore, the spreading stage is memory bound: its time is set by how much data it moves between the processor and main memory, not by how many instructions it executes. The amount moved is not a fixed property of the transform. It grew from $4.0$ to $8.2$ lines per nonuniform point between one and twenty threads, because the share of the L3 cache available to each thread shrinks as threads are added. It also depends on how the configuration lays out the work. The subproblem size $S_{\max}$ fixes how large each subgrid and gather buffer is, and so whether they stay in cache. The bin dimensions fix the order of the points, and $\sigma$ fixes the size of the fine grid and the width of the kernel. Improving spreading on a machine whose cores are all in use therefore requires understanding how each of these parameters affects the memory demand of the stage.
 
 \section{Subgrid Size}
 \label{sec:eval_subgrid}
@@ -192,11 +176,11 @@ Table~\ref{tab:spread_l2} measures the spreading cost as the padded bin of Equat
 \section{Evaluation Workloads}
 \label{sec:eval_workloads}
 
-The selection procedure of Section~\ref{sec:selection_algorithm} was evaluated on a wider set of $54$ test transforms rather than on the reference transform alone, so that it was tested on inputs it had not been designed around. The set covered one, two and three dimensions, single and double precision, and nine point densities from $0.125$ to $32$ points per fine-grid cell, in all combinations. Every test transform had at least $4.2$ million points, a kernel of $8$ points and an upsampling factor of $2$, so that only the bin dimensions and $S_{\max}$ differed between the default and the selected configurations. The points were distributed uniformly, which is the distribution the traffic model assumes, and, on $20$ threads, also exponentially, which clusters them towards one corner of the grid and so tests the procedure outside that assumption. Each transform was run on $1$, $10$ and $20$ threads with both the default and the selected configuration. The comparison used the time of the bin sort plus the spreading stage, the two stages the selected parameters act on, and summarised the ratio of default to selected time as a geometric mean over the transforms of each group.
+The selection procedure of Section~\ref{sec:selection_algorithm} was evaluated on a wider set of $54$ test transforms rather than on the reference transform alone, so that it was tested on inputs it had not been designed around. The set covered one, two and three dimensions, single and double precision, and nine point densities from $0.125$ to $32$ points per fine-grid cell, in all combinations. Every test transform had at least $4.2$ million points, a kernel of $8$ points and an upsampling factor of $2$, so that only the bin dimensions and $S_{\max}$ differed between the default and the selected configurations. The points were distributed uniformly, which is the distribution the traffic model assumes, and, on $20$ threads, also exponentially, which clusters them towards one corner of the grid and so tests the procedure outside that assumption. Each transform was run on $1$, $10$ and $20$ threads with both the default and the selected configuration. The evaluation uses at most $20$ threads, one per physical core. Adding more threads would not increase performance, but only make two threads compete for the resources of each core. The comparison used the time of the bin sort plus the spreading stage, the two stages the selected parameters act on, and summarised the ratio of default to selected time as a geometric mean over the transforms of each group.
 
 \section{Selection Algorithm Evaluation}
 \label{sec:selection_results}
-Table~\ref{tab:selection_results} compares the selected configurations with the library defaults on $54$ test transforms: one, two and three dimensions, single and double precision, and nine densities from $0.125$ to $32$ points per fine-grid cell, each with at least $4.2$ million points and an upsampling factor of $2$. The points are distributed uniformly and, on $20$ threads, also exponentially, which clusters them towards one center of the grid and so departs from the uniform distribution the estimates assume; the same selected configurations are used for both.  Each entry is the geometric mean over the transforms of different densities.
+Table~\ref{tab:selection_results} compares the selected configurations with the library defaults on the test transforms of Section~\ref{sec:eval_workloads}. The same selected configurations are used for the uniform and the exponential distribution, and each entry is the geometric mean over the transforms of different densities.
 
 \begin{table}[ht]
     \centering
@@ -283,3 +267,13 @@ Table~\ref{tab:selection_work} measures the CPU time of sorting and spreading, t
 Table~\ref{tab:selection_split} separates the gains from selecting $S_{\max}$ from those of selecting the bin dimensions. On one thread only the bin dimensions improve performance, while selecting $S_{\max}$ changes the time by no more than noise. In three dimensions the algorithm finds no better bin dimensions, because no larger bin fits in L1d, so only one- and two-dimensional transforms benefit from selecting them.
 
 
+\section{Summary}
+\label{sec:eval_summary}
+
+The models of Chapter~\ref{ch:sigma_selection} were tested on two counts: whether their predicted values agree with measurement, and whether their predicted optimum lies where the measured one does.
+
+The spreading cost model of the upsampling factor passes both. On a single thread it follows the measured spreading time across $\sigma$ in all three dimensions and places the minimum where the measurement does, with one spurious step in two dimensions. The FFT cost model is only an asymptotic guide: it holds on one thread and on many threads once the fine grid no longer fits in the L3 cache, but underestimates the multithreaded throughput of grids that do. It predicts no optimum of its own, so it does not by itself rank values of $\sigma$.
+
+The subgrid model reproduces the logged subgrid sizes to within $1\%$, and the traffic estimate built on it matches the line counts of the memory controllers with a median error of $7\%$. Agreement in value does not carry over to agreement in rank everywhere. On a single thread the minimum of the estimated traffic coincides with the fastest $S_{\max}$. On $10$ and $20$ threads the measured time is nearly flat in $S_{\max}$, and the minimum of the estimate lies away from the fastest value, because the estimate does not contain the load imbalance that large subproblems cause. The cache limit on the bin dimensions is confirmed: spreading slows once the padded bin leaves L1d and sharply once it leaves L2.
+
+The selection algorithm is the final test of ranking. It chose configurations faster than the defaults for most test transforms, by a factor of $1.27$ on geometric average, but $8$ of the $54$ transforms became slower on $20$ threads, almost all for the same reason of load imbalance. The models can therefore be trusted to rank configurations where they capture the limiting cost, the operation count on one thread and the memory traffic of the bins, and less so where the time depends on how evenly the work is divided among threads.

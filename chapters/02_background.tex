@@ -140,7 +140,13 @@ the point density is known. For a type~3 transform it additionally builds the
 inner type~2 plan and the deconvolution factors for each target, so most of
 the extra work of a type~3 is done here.
 
-\texttt{execute} then performs the three phases of Section~\ref{sec:nufft}.
+\texttt{execute} then performs the three stages of Section~\ref{sec:nufft}.
+
+Throughout this thesis, \texttt{makeplan}, \texttt{setpts} and \texttt{execute}
+are called \emph{calls}; the sort, spreading, FFT and deconvolution they
+perform are \emph{stages}; and the parts of a stage, such as the gathering,
+spreading and adding of a subproblem within the spreading stage, are
+\emph{steps}.
 
 \subsection{The Spreading Stage}
 \label{sec:spreading_stage}
@@ -154,7 +160,7 @@ the subproblem's coordinates and strengths into contiguous scratch space.
 result into the subgrid. \emph{Adding} accumulates the finished subgrid into
 the shared grid, wrapping at the periodic boundary. Interpolation, the type~2
 direction, has no adding step, since it reads from the grid rather than
-writing to it. Chapter~\ref{ch:parameter_tuning} shows that the three steps
+writing to it. Chapter~\ref{ch:sigma_selection} shows that the three steps
 respond to the spreader's parameters in different, often opposing, directions.
 
 \subsection{Configuration Parameters}
@@ -342,7 +348,7 @@ gNUFFTW searches the family of pairs of upsampling factor and kernel width descr
 
 NUFFT implementations organise spreading around two units: a sorting unit that groups nearby points, and a work unit that sets number of points one processor spreads into a private grid slice. They differ in whether the two units are the same. In gpuNUFFT~\cite{knoll2014gpunufft}, one of the implementations gNUFFTW chooses among, a single unit called the sector plays both roles. A sector is a cube of the fine grid: samples are sorted by sector, and each sector is spread by one processor into shared memory. The sector width therefore fixes both the sort granularity and the size of the region each processor writes. FINUFFT, in contrast, separates the two roles (Section~\ref{sec:spreading_stage}). Its bins only group the points, and a subproblem is a run of up to $S_{\max}$ sorted points, possibly spanning many bins, that one thread spreads into a private grid slice called a subgrid. The size of a subgrid therefore depends on both the bin dimensions and $S_{\max}$.
 
-cuFINUFFT~\cite{shih2021}, the GPU counterpart of FINUFFT, keeps this separation, with a limit on the points per subproblem that plays the role of $S_{\max}$. The parameters studied in Chapter~\ref{ch:parameter_tuning} therefore have direct counterparts on the GPU. The constraint on them differs, however. On the GPU the padded subgrid must fit in shared memory, which sets a hard limit on the bin dimensions. On the CPU, a working set that spills from a cache is only slower. Despite their effect on performance, these structural parameters have received little attention. gNUFFTW keeps the sector width at the recommended value of $8$ and leaves it out of its search. In the released FINUFFT, the bin dimensions are compile-time constants that cannot be changed at all.
+cuFINUFFT~\cite{shih2021}, the GPU counterpart of FINUFFT, keeps this separation, with a limit on the points per subproblem that plays the role of $S_{\max}$. The parameters studied in Chapter~\ref{ch:sigma_selection} therefore have direct counterparts on the GPU. The constraint on them differs, however. On the GPU the padded subgrid must fit in shared memory, which sets a hard limit on the bin dimensions. On the CPU, a working set that spills from a cache is only slower. Despite their effect on performance, these structural parameters have received little attention. gNUFFTW keeps the sector width at the recommended value of $8$ and leaves it out of its search. In the released FINUFFT, the bin dimensions are compile-time constants that cannot be changed at all.
 
 \section{Performance Characterisation}
 \label{sec:related_perf}

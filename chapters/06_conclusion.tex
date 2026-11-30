@@ -11,7 +11,7 @@ states the limitations of the study, and outlines directions for future work.
 \label{sec:main_findings}
 
 
-Of all the parameters analysed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the cost as a function of the parameter allows that value to be found before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of hardware threads, and sorting should always be enabled. The atomic-update threshold only selects whether the adding stage writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used.
+Of all the parameters analysed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the cost as a function of the parameter allows that value to be found before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of hardware threads, and sorting should always be enabled. The atomic-update threshold only selects whether the adding step writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used.
 
 For uniformly distributed points, the closed-form model of the average subgrid
 size agreed with the subgrids logged by the spreader to within one percent. It
@@ -133,11 +133,11 @@ selection procedure keeps its gains once its constants are refitted.
 The second is a model for interpolation, the counterpart of spreading used by
 type-2 transforms. Interpolation shares the bin sort, the bin dimensions and the
 staging buffer with spreading, but each point reads its neighbourhood directly
-from the fine grid, so there are no private subgrids and no adding stage. Its
+from the fine grid, so there are no private subgrids and no adding step. Its
 traffic estimate would keep the terms of the sort and of the staging buffer and
 replace the subgrid terms with reads of the fine grid. A model of interpolation
 would also allow type-3 transforms to be tuned, since a type-3 transform consists
-of a spreading step, as in type 1, followed by an inner type-2 transform.
+of a spreading stage, as in type 1, followed by an inner type-2 transform.
 
 \section{Closing Remarks}
 

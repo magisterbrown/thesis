@@ -1,54 +1,14 @@
 \chapter{Parameter Analysis \& Reduction}
 \label{ch:parameter_importance}
 
-This chapter reduces the set of FINUFFT's configuration parameters to those worth modelling, and so answers the first research question. A parameter is removed when its best setting is obvious, the same for every transform of realistic size, or when it does not influence performance enough to matter. To decide which parameters fall into either group, the chapter first establishes where a transform spends its time and which stages each parameter acts on, then ranks the parameters by their effect on the run time with a joint search over all of them. 
+This chapter reduces the set of FINUFFT's configuration parameters to those worth modelling, and so answers the first research question. A parameter is removed when its best setting is obvious, the same for every transform of realistic size, or when it does not influence performance enough to matter. To decide which parameters fall into either group, the chapter first describes the experimental setup shared by all measurements in this thesis, then establishes where a transform spends its time and which calls each parameter acts on, then ranks the parameters by their effect on the run time with a joint search over all of them, and finally determines what limits the spreading stage when all cores are in use. 
 
-\section{Stage-Level Breakdown}
-\label{sec:stage_breakdown}
+\section{Experimental Setup}
+\label{sec:experimental_setup}
 
-Every FINUFFT call proceeds through three stages, introduced in Section~\ref{sec:transform_structure}: \texttt{makeplan}, which precomputes kernel coefficients and creates the FFT plan; \texttt{setpts}, which sorts and preprocesses the nonuniform points; and \texttt{execute}, which performs the actual spreading, FFT, and deconvolution. Before deciding which configuration parameters deserve attention, it is useful to know how much of the total runtime each stage typically accounts for, since a parameter that only affects a negligible stage cannot meaningfully improve overall performance.
+This section describes the setup shared by every measurement in this thesis: the machine the transforms ran on, the build of FINUFFT and the tools that drove and timed it, and the reference transform used unless a chapter states otherwise. The machine matters because the best parameters depend on its cache sizes and thread count, and the reference transform is chosen large enough that its working set far exceeds the last-level cache, so that it exposes the memory effects the parameters control.
 
-Using the benchmark configurations distributed with FINUFFT (covering a range of precisions, tolerances, dimensions, and both extremal values of $\sigma$), each call was timed and the three stage durations were normalised so that they summed to one. Figure~\ref{fig:stage_breakdown} shows the resulting distribution, split by transform type. For type 1 and type 2 transforms, \texttt{execute} dominates, accounting for the large majority of the total time, while \texttt{setpts} contributes a smaller but non-negligible share and \texttt{makeplan} is close to zero in almost every case. Type 3 transforms show a markedly different balance: \texttt{setpts} and \texttt{execute} contribute comparable shares, reflecting the additional preprocessing type 3 transforms require to handle nonuniform points on both sides of the transform.
-
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=0.85\textwidth]{figures/parameter_importance/stage_breakdown.pdf}
-    \caption{Share of call time per stage (\texttt{makeplan}, \texttt{setpts}, \texttt{execute}) by transform type.}
-    \label{fig:stage_breakdown}
-\end{figure}
-
-
-The parameters of Section~\ref{sec:finufft_parameters} act on different stages (Table~\ref{tab:param_stages}). The upsampling factor is the only one that reaches all three. It fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold act only inside the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid.
-
-\begin{table}[ht]
-    \centering
-    \small
-    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
-        \toprule
-        \textbf{Parameter} & \texttt{makeplan} & \texttt{setpts} & \texttt{execute} \\
-        \midrule
-        Upsampling factor $\sigma$ & kernel width, kernel coefficients, fine-grid size, FFT plan & number of bins & spreading work per point, FFT size \\
-        Max.\ subproblem size $S_{\max}$ & -- & -- & gather buffer and subgrid size \\
-        Sorting & -- & whether the points are sorted & locality of spreading \\
-        Atomic-update threshold & -- & -- & lock or atomics in the adding step \\
-        Bin dimensions $b_x$, $b_y$, $b_z$ & -- & number of bins, cost of sorting & locality of spreading, subgrid size \\
-        \bottomrule
-    \end{tabularx}
-    \caption{Stages of a FINUFFT call that each configuration parameter affects.}
-    \label{tab:param_stages}
-\end{table}
-
-
-\section[Global Sensitivity Analysis]{Global Sensitivity Analysis}
-\label{sec:gp_sensitivity}
-
-Table~\ref{tab:param_stages} shows which stages each parameter acts on. The parameters have different non linear effects on performance: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. The parameters were therefore searched jointly, and the variance of the measured run time was attributed to each parameter and to their interactions afterwards. This section first describes the setup on which the search ran, then the search itself and the ranking it produced.
-
-\subsection{Experimental setup}
-
-This subsection describes the setup shared by the search below and by every later measurement in this thesis: the machine the transforms ran on, the build of FINUFFT and the tools that drove and timed it, and the reference transform used unless a chapter states otherwise. The machine matters because the best parameters depend on its cache sizes and thread count, and the reference transform is chosen large enough that its working set far exceeds the last-level cache, so that it exposes the memory effects the parameters control.
-
-\subsubsection{Test Platform}
+\subsection{Test Platform}
 \label{sec:platform}
 
 All experiments in this thesis were run on a single machine, a one-socket server with an Intel Xeon E5-2698 v4 processor (Broadwell-EP microarchitecture). Its relevant properties are listed in Table~\ref{tab:platform}. The processor has one NUMA node, so every thread sees the same memory latency and the memory-contention effects discussed in Chapter~\ref{ch:parameter_tuning} are not confounded by remote-memory accesses. Because the two hardware threads of a core share that core's L1 and L2 caches, the per-thread cache share that the analytical models refer to is half of the per-core capacity whenever all $40$ hardware threads are in use.
@@ -77,15 +37,15 @@ All experiments in this thesis were run on a single machine, a one-socket server
 Single-threaded runs were pinned to logical CPU~0 with \texttt{taskset}, so that the operating system could not migrate them between cores mid-measurement. Multi-threaded runs set the thread count through \texttt{OMP\_NUM\_THREADS}; runs described as using ``all threads'' used all $40$ hardware threads.
 % TODO: state OMP_PROC_BIND / OMP_PLACES if they were set, and whether turbo was left enabled.
 
-\subsubsection{Software}
+\subsection{Software}
 \label{sec:software}
 
-FINUFFT~\cite{finufftsoftware} was built from source in CMake's \texttt{Release} configuration, with DUCC~\cite{ducc} selected as the FFT backend (\texttt{FINUFFT\_USE\_DUCC0=ON}). FFTW is therefore not used anywhere in this thesis: every FFT, and every FFT plan, referred to in the following chapters is DUCC's. The library was modified in two respects. First, the dimensions of the bins used to sort the nonuniform points are compile-time constants in FINUFFT, and were exposed as run-time options so that Chapters~\ref{ch:parameter_importance} and~\ref{ch:parameter_tuning} could vary them. Second, timers were added inside the spreader that record, for each thread, the time spent in each stage of a subproblem and the thread's total busy time, since the library's own timers report only the spreading stage as a whole; Chapter~\ref{ch:parameter_tuning} relies on them.
+FINUFFT~\cite{finufftsoftware} was built from source in CMake's \texttt{Release} configuration, with DUCC~\cite{ducc} selected as the FFT backend (\texttt{FINUFFT\_USE\_DUCC0=ON}). FFTW is therefore not used anywhere in this thesis: every FFT, and every FFT plan, referred to in the following chapters is DUCC's. The library was modified in two respects. First, the dimensions of the bins used to sort the nonuniform points are compile-time constants in FINUFFT, and were exposed as run-time options so that Chapters~\ref{ch:parameter_importance} and~\ref{ch:parameter_tuning} could vary them. Second, timers were added inside the spreader that record, for each thread, the time spent in each step of a subproblem and the thread's total busy time, since the library's own timers report only the spreading stage as a whole; Chapter~\ref{ch:parameter_tuning} relies on them.
 % TODO: FINUFFT commit hash, compiler and version, OS / kernel version, perf version.
 
 Transforms were driven by the test programs that ship with FINUFFT (\texttt{perftest} and \texttt{spreadtestnd}), which time the stages of a transform with the library's own internal timers. Microbenchmarks of the FFT and of the spreading kernel in isolation used Google Benchmark~\cite{googlebenchmark}, and the parameter search of Chapter~\ref{ch:parameter_importance} used Optuna~\cite{optuna2019}, repeated with OpenTuner~\cite{ansel2014opentuner} to check that its result does not depend on the search method.
 
-\subsubsection{Reference Workload}
+\subsection{Reference Workload}
 \label{sec:workload}
 
 Measurements used one reference transform, chosen to be large enough that its working set far exceeds the L3 cache:
@@ -98,6 +58,46 @@ Measurements used one reference transform, chosen to be large enough that its wo
     \item points drawn uniformly at random over the domain.
 \end{itemize}
 
+\section{Call-Level Breakdown}
+\label{sec:stage_breakdown}
+
+A FINUFFT transform is made of three calls, introduced in Section~\ref{sec:transform_structure}: \texttt{makeplan}, which precomputes kernel coefficients and creates the FFT plan; \texttt{setpts}, which sorts and preprocesses the nonuniform points; and \texttt{execute}, which performs the actual spreading, FFT, and deconvolution. Before deciding which configuration parameters deserve attention, it is useful to know how much of the total runtime each call typically accounts for, since a parameter that only affects a negligible call cannot meaningfully improve overall performance.
+
+Using the benchmark configurations distributed with FINUFFT (covering a range of precisions, tolerances, dimensions, and both extremal values of $\sigma$), each call was timed and the three call durations were normalised so that they summed to one. Figure~\ref{fig:stage_breakdown} shows the resulting distribution, split by transform type. For type 1 and type 2 transforms, \texttt{execute} dominates, accounting for the large majority of the total time, while \texttt{setpts} contributes a smaller but non-negligible share and \texttt{makeplan} is close to zero in almost every case. Type 3 transforms show a markedly different balance: \texttt{setpts} and \texttt{execute} contribute comparable shares, reflecting the additional preprocessing type 3 transforms require to handle nonuniform points on both sides of the transform.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/parameter_importance/stage_breakdown.pdf}
+    \caption{Share of the total time per call (\texttt{makeplan}, \texttt{setpts}, \texttt{execute}) by transform type.}
+    \label{fig:stage_breakdown}
+\end{figure}
+
+
+The parameters of Section~\ref{sec:finufft_parameters} act in different calls (Table~\ref{tab:param_stages}). The upsampling factor is the only one that reaches all three. It fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold act only inside the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+        \toprule
+        \textbf{Parameter} & \texttt{makeplan} & \texttt{setpts} & \texttt{execute} \\
+        \midrule
+        Upsampling factor $\sigma$ & kernel width, kernel coefficients, fine-grid size, FFT plan & number of bins & spreading work per point, FFT size \\
+        Max.\ subproblem size $S_{\max}$ & -- & -- & gather buffer and subgrid size \\
+        Sorting & -- & whether the points are sorted & locality of spreading \\
+        Atomic-update threshold & -- & -- & lock or atomics in the adding step \\
+        Bin dimensions $b_x$, $b_y$, $b_z$ & -- & number of bins, cost of sorting & locality of spreading, subgrid size \\
+        \bottomrule
+    \end{tabularx}
+    \caption{FINUFFT calls that each configuration parameter affects.}
+    \label{tab:param_stages}
+\end{table}
+
+
+\section[Global Sensitivity Analysis]{Global Sensitivity Analysis}
+\label{sec:gp_sensitivity}
+
+Table~\ref{tab:param_stages} shows which calls each parameter acts on. The parameters have different non linear effects on performance: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. The parameters were therefore searched jointly, and the variance of the measured run time was attributed to each parameter and to their interactions afterwards. This section describes the search and the ranking it produced.
 
 \subsection{Gaussian-Process Optimization}
 
@@ -131,7 +131,7 @@ Figure~\ref{fig:gp_histogram} shows the distribution of times across all complet
     \label{fig:gp_histogram}
 \end{figure}
 
-To quantify the relative contribution of each parameter, functional ANOVA (fANOVA) importance scores~\cite{hutter2014fanova} were computed from the completed trials. Figure~\ref{fig:importance} shows the result in two panels. Over all trials \texttt{spread\_sort} accounts for $99.5\%$ of the variance in execution time, because leaving the points unsorted maximizes dram spill during execution stage and make transfroms extremly slow. no other . Conditioning on the trials with sorting enabled ranks the rest in the following order: \texttt{upsampfac} is the most signifficant parameter because it affects both FFT and spreading steps, the two bin dimensions contribute \texttt{spread\_max\_sp\_size} contribute as they affect spreading stepts only as describe in chapter, and \texttt{spread\_nthr\_atomic} remains insignifficant for this transform type. 
+To quantify the relative contribution of each parameter, functional ANOVA (fANOVA) importance scores~\cite{hutter2014fanova} were computed from the completed trials. Figure~\ref{fig:importance} shows the result in two panels. Over all trials \texttt{spread\_sort} accounts for $99.5\%$ of the variance in execution time, because leaving the points unsorted maximises DRAM traffic during \texttt{execute} and makes the transform extremely slow. Conditioning on the trials with sorting enabled ranks the remaining parameters as follows. \texttt{upsampfac} is the most significant, because it affects both the FFT and the spreading stage. The two bin dimensions and \texttt{spread\_max\_sp\_size} contribute less, as they affect only the spreading stage (Chapter~\ref{ch:sigma_selection}), and \texttt{spread\_nthr\_atomic} remains insignificant for this transform. 
 
 \begin{figure}[ht]
     \centering
@@ -141,6 +141,22 @@ To quantify the relative contribution of each parameter, functional ANOVA (fANOV
 \end{figure}
 
 The fANOVA percentages are estimates of how sensitive the execution time is to each parameter, not of how much each parameter can improve it. A parameter scores highly when poor choices of it are expensive, since the variance across the search space is dominated by the worst configurations, and the score says nothing about the headroom left above the library default. A low score is therefore not evidence of irrelevance: $S_{\max}$ scores low here, yet Chapter~\ref{ch:parameter_tuning} shows that it has a substantial effect on the spreading stage.
+
+\section{Spreading Is Memory Bound}
+\label{sec:memory_bound}
+
+To find out what limits the spreading stage, the reference transform (Section~\ref{sec:workload}) was run with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads, and two quantities were recorded over the spreading loop alone. The first is the traffic between the processor and main memory, read from the memory controllers' own counters of 64-byte line reads and writes; divided by the wall time of the loop it gives the DRAM bandwidth the stage consumes. The second is the number of instructions the threads retire per cycle (IPC), read from each thread's core counters around the gather, spread and add steps. Multiplied by the thread count, IPC becomes the instruction throughput of the whole processor. Each point is the median of three runs. Figure~\ref{fig:memory_bound} shows both quantities.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/memory_bound/scaling.pdf}
+    \caption{DRAM bandwidth (top) and summed IPC (bottom) of the spreading stage against thread count, reference transform. Dotted: one thread scaled linearly; shaded: two hardware threads per core.}
+    \label{fig:memory_bound}
+\end{figure}
+
+Figure~\ref{fig:memory_bound} shows that spreading scales almost linearly up to four threads. Beyond that it falls below linear scaling, and above ten threads its DRAM bandwidth saturates at about $30$\,GB/s, as the roofline model~\cite{williams2009roofline} predicts for a bandwidth-bound kernel. Between ten and twelve threads spreading becomes slower still. At that point the subgrid addition switches from a critical section to a lock-free algorithm~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, which guarantees system-wide progress regardless of how the threads are scheduled, but executes more instructions for every grid cell it updates.
+
+Above about twelve threads, therefore, the spreading stage is memory bound: its time is set by how much data it moves between the processor and main memory, not by how many instructions it executes. The amount moved is not a fixed property of the transform. It grew from $4.0$ to $8.2$ lines per nonuniform point between one and twenty threads, because the share of the L3 cache available to each thread shrinks as threads are added. It also depends on how the configuration lays out the work. The subproblem size $S_{\max}$ fixes how large each subgrid and gather buffer is, and so whether they stay in cache. The bin dimensions fix the order of the points, and $\sigma$ fixes the size of the fine grid and the width of the kernel. Improving spreading on a machine whose cores are all in use therefore requires understanding how each of these parameters affects the memory demand of the stage.
 
 \section{Eliminated parameters}
 \label{sec:eliminated_params}
