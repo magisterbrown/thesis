@@ -24,8 +24,9 @@ whether the two sit at the same height.
 
 Writes two figures:
 
-  sigma_sweep_1e6.pdf   one panel per dimension at tol 1e-6, double precision.
-                        The main-text figure.
+  sigma_sweep_1e6_{1,2,3}d.pdf
+                        one figure per dimension at tol 1e-6, double precision,
+                        placed as subfigures (a)-(c) in the main text.
   sigma_sweep_all.pdf   every (configuration, tolerance) pair, one panel each,
                         configurations down the page and tolerances across.
                         The appendix figure.
@@ -110,23 +111,21 @@ def by_config_and_tol(rows: list):
     return groups
 
 
-def main_figure(rows: list):
-    """One panel per dimension at a single tolerance and precision."""
+def main_figures(rows: list) -> dict:
+    """One figure per dimension at a single tolerance and precision; LaTeX
+    places them as subfigures (a)-(c)."""
     sel = [r for r in rows if r["tol"] == MAIN_TOL and r["prec"] == MAIN_PREC]
     by_dim = defaultdict(list)
     for r in sel:
         by_dim[r["dim"]].append(r)
-    dims = sorted(by_dim)
-
-    fig, axes = plt.subplots(1, len(dims), figsize=(4.3 * len(dims), 3.6),
-                             squeeze=False)
-    for i, dim in enumerate(dims):
+    figs = {}
+    for i, dim in enumerate(sorted(by_dim)):
         pts = sorted(by_dim[dim], key=lambda r: r["upsampfac"])
-        cfg = pts[0]["configuration"]
-        twin_panel(axes[0][i], pts,
-                   f"{dim}D, {grid_label(cfg, dim)}", legend=(i == 0))
-    fig.tight_layout()
-    return fig
+        fig, ax = plt.subplots(figsize=(3.0, 2.8))
+        twin_panel(ax, pts, "", legend=(i == 0))
+        fig.tight_layout()
+        figs[f"sigma_sweep_1e6_{dim}d"] = fig
+    return figs
 
 
 def appendix_figure(rows: list):
@@ -149,8 +148,7 @@ def appendix_figure(rows: list):
         for j, tol in enumerate(tols_of[cfg]):
             pts = groups[(cfg, tol)]
             r = pts[0]
-            title = (f"{r['dim']}D {grid_label(cfg, r['dim'])}, "
-                     f"{PREC_NAME[r['prec']]}, tol={tol:.0e}")
+            title = f"{r['dim']}D, {PREC_NAME[r['prec']]}, tol={tol:.0e}"
             twin_panel(axes[i][j], pts, title, legend=(i == 0 and j == 0))
         for j in range(len(tols_of[cfg]), ncols):
             axes[i][j].axis("off")
@@ -164,8 +162,9 @@ def main():
     if not rows:
         raise SystemExit(f"no rows read from {CSV}")
 
-    for fig, name in ((main_figure(rows), "sigma_sweep_1e6"),
-                      (appendix_figure(rows), "sigma_sweep_all")):
+    figs = main_figures(rows)
+    figs["sigma_sweep_all"] = appendix_figure(rows)
+    for name, fig in figs.items():
         fig.savefig(HERE / f"{name}.pdf", bbox_inches="tight")
         fig.savefig(HERE / f"{name}.png", dpi=200, bbox_inches="tight")
         print("wrote", HERE / f"{name}.pdf", "and .png")

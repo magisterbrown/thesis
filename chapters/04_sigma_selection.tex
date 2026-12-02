@@ -9,7 +9,7 @@ The chapter first models the two costs (spreading and FFT) of the upsampling fac
 \section{Modeling of the Upsampling Factor}
 
 Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the performance costs of the two stages separately.
-\subsection{The Existing Modeling Approach}
+\subsection{The Existing Upsampling Factor Selection Approach}
 The current FINUFFT heuristic for $\sigma$ selection is a simple table lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
 
 \subsection{Proposed Spreading Cost Model}
@@ -20,7 +20,11 @@ The spreading stage accumulates contributions from each of the $M$ non-uniform s
     \label{eq:kernel_width}
 \end{equation}
 This is not a model of our own but the rule the library itself applies: \eqref{eq:kernel_width} is \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
-The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorised, so the per-point work scales as $\lceil w / W_{\mathrm{simd}} \rceil \cdot w^{d-1}$, where $W_{\mathrm{simd}}$ is the SIMD vector width in grid points. Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
+The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorised, so the per-point work scales as
+\[
+    \left\lceil \frac{w}{W_{\mathrm{simd}}} \right\rceil \cdot w^{d-1},
+\]
+where $W_{\mathrm{simd}}$ is the SIMD vector width in grid points. Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
 
 \subsection{FFT Cost Model}
 
@@ -51,7 +55,7 @@ In two dimensions the bins are visited $x$ fastest, so a contiguous run of point
     f = \min(1, r)
     \label{eq:subgrid_xext}
 \end{equation}
-cells along $x$ while it stays inside one row, where $r$ expresses that reach as a fraction of a bin-row and $f$ is the probability that the run does not fit inside a single row. Which of two shapes the subgrid takes depends on where the run happens to start; Figure~\ref{fig:subgrid_cuboid_examples} shows both. If it lies entirely within one row, as in Figure~\ref{fig:subgrid_cuboid_regular}, it is a compact box, $x_{\mathrm{ext}} + b_x$ cells wide and $b_y$ tall. If instead it straddles a row boundary, as in Figure~\ref{fig:subgrid_cuboid_wrapping}, it consists of a suffix of one row and a prefix of the next; those two pieces sit at opposite ends of the $x$ axis, so their common bounding box spans the full width of the grid and two rows in height, however few points the run holds. Figure~\ref{fig:subgrid_overlap} shows the locations and dimensions of the first 20 subgrids of a real transform: the compact subgrids tile each bin-row along $x$, while the straddling ones reach from edge to edge and are two rows tall. Averaging the two cases over the starting offset, and padding every extent by the kernel width, gives the mean subgrid area
+cells along $x$ while it stays inside one row, where $r$ expresses that reach as a fraction of a bin-row and $f$ is the probability that the run does not fit inside a single row. Which of two shapes the subgrid takes depends on where the run happens to start; Figure~\ref{fig:subgrid_cuboid_examples} shows both. If it lies entirely within one row, as in Figure~\ref{fig:subgrid_cuboid_regular}, it is a compact box, $x_{\mathrm{ext}} + b_x$ cells wide and $b_y$ tall. If instead it straddles a row boundary, as in Figure~\ref{fig:subgrid_cuboid_wrapping}, it consists of a suffix of one row and a prefix of the next; those two pieces sit at opposite ends of the $x$ axis, so their common bounding box spans the full width of the grid and two rows in height, however few points the run holds. Figure~\ref{fig:subgrid_overlap} shows the locations and dimensions of the first 20 subgrids of a real transform: the compact subgrids (blue) tile each bin-row along $x$, while the straddling ones (orange) reach from edge to edge and are two rows tall. The fills are translucent, so the colour darkens where subgrids overlap. Averaging the two cases over the starting offset, and padding every extent by the kernel width, gives the mean subgrid area
 \begin{equation}
     A_2 = (1 - f)\,(x_{\mathrm{ext}} + b_x + w)(b_y + w)
         \;+\; f\,(N_x + w)\bigl((\max(1, r) + 1)\, b_y + w\bigr).
@@ -113,16 +117,17 @@ The first factor is the size of the subgrids. Every subgrid must be zeroed befor
 The second factor works in the opposite direction. Before spreading a subproblem, each thread copies the coordinates and strengths of its points into a staging buffer of size $(d+2)\,\texttt{sizeof(PREC)}\,S_{\max}$ bytes, $d$ words for the coordinates, where $d$ is the number of dimensions, and two for the complex strength of each point, so its size grows linearly with $S_{\max}$. While the buffer fits in the core's private L2 cache, the lines written for one subproblem stay in cache until the next one overwrites them. Once it no longer fits, buffer lines are evicted during gathering and must be fetched from memory when the kernel processes them, so the gather step suffers more cache misses and stalls. The same increase in $S_{\max}$ that makes the subgrid smaller per point therefore makes the gather miss more, and very large subgrids eventually leave the L3 cache as well. $S_{\max}$ trades memory traffic in the add step against memory traffic in the gather step.
 
 The two effects can be put on one scale by estimating the number of DRAM lines (64 bytes) the spreading stage reads and writes per nonuniform point. Each subproblem holds about $S_{\max}$ points; write $A_d(S_{\max})$ for its mean subgrid size. Then
-\begin{equation}
-    \lambda = \frac{A_d(S_{\max})}{S_{\max}} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}, \qquad
-    \beta = \frac{(d+2)\,\texttt{sizeof(PREC)}}{64}, \qquad
-      u = \frac{w^d}{1+\rho\,w^d} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}
-    \label{eq:traffic_terms}
-\end{equation}
+\begin{align}
+    \lambda &= \frac{A_d(S_{\max})}{S_{\max}} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_terms}\\
+    \beta   &= \frac{(d+2)\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_beta}\\
+    u       &= \frac{w^d}{1+\rho\,w^d} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_u}
+\end{align}
 where $\lambda$ is the number of subgrid cache lines per point, $\beta$ the number of cache lines that store the coordinates and the strength of a point, and $u$ the number of unique subgrid lines touched by the spreading kernel per point. Whether the subgrid and the buffer stay in cache is modeled by log-linear interpolation between the size at which each starts to spill and the size at which it no longer fits at all,
 \begin{equation}
-    h_{\mathrm{sub}} = \mathrm{ramp}\Bigl(2\,\texttt{sizeof(PREC)}\, A_d(S_{\max});\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr), \qquad
-    h_{\mathrm{buf}} = \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ C_2,\ 2\, C_3\Bigr),
+    \begin{aligned}
+        h_{\mathrm{sub}} &= \mathrm{ramp}\Bigl(2\,\texttt{sizeof(PREC)}\, A_d(S_{\max});\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr), \\
+        h_{\mathrm{buf}} &= \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ C_2,\ 2\, C_3\Bigr),
+    \end{aligned}
     \label{eq:traffic_ramps}
 \end{equation}
 where $\mathrm{ramp}(x; a, c) = \min\bigl(1, \max(0, \ln(x/a) / \ln(c/a))\bigr)$, $C_2$ is the size of the core's private L2 cache, and $C_3$ is the thread's share of the L3 cache. The buffer ramp starts at $C_2$ rather than at a fraction of $C_3$ because the buffer is read back by the kernel immediately after it is written, so it is fast only while it stays in L2.
