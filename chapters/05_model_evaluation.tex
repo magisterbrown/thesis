@@ -55,7 +55,7 @@ transform that uses all threads on the machine, however, keeps increasing as lon
 grid it works on fits in the L3 cache: the array is complex, at $16$ bytes per cell in
 double precision, so the condition is $16\,\tilde{N} \le$ L3, which on the platform of
 Section~\ref{sec:platform} is $16\,\tilde{N} \le 50$\,MiB, that is $\tilde{N} \le 3.3$
-million cells. The vertical line in each panel marks where that bound is crossed.
+million cells. The vertical line in each panel marks where that bound is crossed. In single precision a cell takes only $8$ bytes, so a grid twice as large, $\tilde{N} \le 6.6$ million cells, still fits, and the drop moves accordingly. In one dimension the multithreaded throughput in double precision falls between $1.3$ and $2.8$ million cells, but in single precision only between $2.8$ and $6.1$ million; in three dimensions the double-precision throughput peaks at $2.1$ million cells, while the single-precision throughput keeps rising up to $7.1$ million. Because the drop follows the size of the grid in bytes rather than in cells, it is caused by the capacity of the L3 cache.
 DUCC implements the FFT with the mixed-radix Cooley--Tukey algorithm inherited from FFTPACK
 (Section~\ref{sec:related_ducc}). Each of its $\mathcal{O}(\log \tilde{N})$ passes performs only a
 few arithmetic operations per element, whether the transform runs on one thread or many, so it is
