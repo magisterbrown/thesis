@@ -4,15 +4,15 @@
 
 This chapter models how the three parameters that remain after Chapter~\ref{ch:parameter_importance}, the upsampling factor, the maximum subproblem size and the bin dimensions, affect the cost of a transform, so that a configuration can be chosen before the transform runs. Each model counts the quantity that limits the stage the parameter acts on. The upsampling factor trades the work of spreading against the work of the FFT, so both are modelled as operation counts. The maximum subproblem size and the bin dimensions shape how much data spreading and sorting move, and on a machine whose cores are all in use it is this memory traffic, not the arithmetic, that sets the time of spreading.
 
-The chapter first models the two costs of the upsampling factor. It then derives the average size of a subgrid, which both spreader parameters determine, and builds on it a model of the memory traffic of spreading as a function of the maximum subproblem size and of sorting as a function of the bin dimensions. Finally, it combines these models into an algorithm that selects the spreader parameters for a given transform. 
+The chapter first models the two costs (spreading and FFT) of the upsampling factor. It then derives the average size of a subgrid, which both spreader parameters determine, and builds on it a model of the memory traffic of spreading as a function of the maximum subproblem size and of sorting as a function of the bin dimensions. Finally, it combines these models into an algorithm that selects the spreader parameters for a given transform. 
 
-\section{Upsampling factor}
+\section{Modeling of the upsampling factor}
 
-Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the two costs separately.
-\subsection{Old model}
-The current FINUFFT heuristic for $\sigma$ selection is a simple lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
+Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the performance costs of the two stages separately.
+\subsection{The existing modeling approach}
+The current FINUFFT heuristic for $\sigma$ selection is a simple table lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
 
-\subsection{Spreading cost}
+\subsection{Proposed spreading cost model}
 
 The spreading stage accumulates contributions from each of the $M$ non-uniform source points onto a $w^d$ neighbourhood of grid cells. The minimum kernel half-width $w$ required to achieve tolerance $\varepsilon$ at upsampling $\sigma$ in $d$ dimensions is
 \begin{equation}
@@ -22,9 +22,9 @@ The spreading stage accumulates contributions from each of the $M$ non-uniform s
 This is not a model of our own but the rule the library itself applies: \eqref{eq:kernel_width} is \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
 The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorised, so the per-point work scales as $\lceil w / W_{\mathrm{simd}} \rceil \cdot w^{d-1}$, where $W_{\mathrm{simd}}$ is the SIMD vector width in grid points. Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
 
-\subsection{FFT cost}
+\subsection{FFT cost model}
 
-The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next235}(\sigma N)^d$, where $\mathrm{next235}(x)$ denotes the smallest integer $\geq x$ whose only prime factors are $2$, $3$, and $5$. Rounding up to such a highly composite number ensures the FFT can be decomposed into small radix-2, -3, and -5 butterflies, which most FFT libraries handle efficiently. The grid contributes $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations, though the precise constant depends on the chosen FFT backend and cache effects, so this estimate is best treated as an asymptotic guide.
+The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next235}(\sigma N)^d$, where $\mathrm{next235}(x)$ denotes the smallest integer $\geq x$ whose only prime factors are $2$, $3$, and $5$. Rounding up to such a highly composite number ensures the FFT can be decomposed into small radix-2, -3, and -5 butterflies, which most FFT libraries handle efficiently. With this, we can estimate the grid contribution to $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations. Please note that the precise number depends on the used FFT backend and the effect of the cache hierarchy. Our estimate should be treated as a first order asymptotic guide.
 
 \section{Subgird size}
 \label{sec:subgrid_size}
