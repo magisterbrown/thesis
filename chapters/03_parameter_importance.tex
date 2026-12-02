@@ -158,7 +158,7 @@ Figure~\ref{fig:memory_bound} shows that spreading scales almost linearly up to 
 
 Above about twelve threads, therefore, the spreading stage is memory bound: its time is set by how much data it moves between the processor and main memory, not by how many instructions it executes. The amount moved is not a fixed property of the transform. It grew from $4.0$ to $8.2$ lines per nonuniform point between one and twenty threads, because the share of the L3 cache available to each thread shrinks as threads are added. It also depends on how the configuration lays out the work. The subproblem size $S_{\max}$ fixes how large each subgrid and gather buffer is, and so whether they stay in cache. The bin dimensions fix the order of the points, and $\sigma$ fixes the size of the fine grid and the width of the kernel. Improving spreading on a machine whose cores are all in use therefore requires understanding how each of these parameters affects the memory demand of the stage.
 
-\section{Eliminated parameters}
+\section{Eliminated Parameters}
 \label{sec:eliminated_params}
 
 Three of the performance-relevant parameters of Section~\ref{sec:finufft_parameters} have a setting that is best for every transform of realistic size, so they are fixed in the rest of this thesis rather than analysed further.

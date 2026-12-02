@@ -6,13 +6,13 @@ This chapter models how the three parameters that remain after Chapter~\ref{ch:p
 
 The chapter first models the two costs (spreading and FFT) of the upsampling factor. It then derives the average size of a subgrid, which both spreader parameters determine, and builds on it a model of the memory traffic of spreading as a function of the maximum subproblem size and of sorting as a function of the bin dimensions. Finally, it combines these models into an algorithm that selects the spreader parameters for a given transform. 
 
-\section{Modeling of the upsampling factor}
+\section{Modeling of the Upsampling Factor}
 
 Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the performance costs of the two stages separately.
-\subsection{The existing modeling approach}
+\subsection{The Existing Modeling Approach}
 The current FINUFFT heuristic for $\sigma$ selection is a simple table lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
 
-\subsection{Proposed spreading cost model}
+\subsection{Proposed Spreading Cost Model}
 
 The spreading stage accumulates contributions from each of the $M$ non-uniform source points onto a $w^d$ neighbourhood of grid cells. The minimum kernel half-width $w$ required to achieve tolerance $\varepsilon$ at upsampling $\sigma$ in $d$ dimensions is
 \begin{equation}
@@ -22,11 +22,11 @@ The spreading stage accumulates contributions from each of the $M$ non-uniform s
 This is not a model of our own but the rule the library itself applies: \eqref{eq:kernel_width} is \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
 The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorised, so the per-point work scales as $\lceil w / W_{\mathrm{simd}} \rceil \cdot w^{d-1}$, where $W_{\mathrm{simd}}$ is the SIMD vector width in grid points. Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
 
-\subsection{FFT cost model}
+\subsection{FFT Cost Model}
 
 The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next235}(\sigma N)^d$, where $\mathrm{next235}(x)$ denotes the smallest integer $\geq x$ whose only prime factors are $2$, $3$, and $5$. Rounding up to such a highly composite number ensures the FFT can be decomposed into small radix-2, -3, and -5 butterflies, which most FFT libraries handle efficiently. With this, we can estimate the grid contribution to $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations. Please note that the precise number depends on the used FFT backend and the effect of the cache hierarchy. Our estimate should be treated as a first order asymptotic guide.
 
-\section{Subgird size}
+\section{Subgrid Size}
 \label{sec:subgrid_size}
 The total size of all subgrids influences the memory demand of spreading. A subgrid is a cuboid that wraps all the points assigned to its subproblem, padded by the kernel width. Subproblems themselves are picked from a partially bin-sorted array of points: rather than fully sorting all points by position, the points are only sorted into coarse bins, and each subproblem is then formed by taking a contiguous run of $S_{\max}$ points from this partially-sorted array. Because the points are randomly distributed, the subgrids of different subproblems sometimes overlap, so the sum of all subgrid areas exceeds the area of the fine grid. Figure~\ref{fig:subgrid_overlap} shows how the first 20 such cuboids are written into the global grid, and how much they overlap one another along both axes. The rest of this section shows that the two parameters under consideration act on the subgrid in the same direction: increasing the bin size or decreasing $S_{\max}$ makes the sum of subgrids larger relative to the number of points they hold, so the stage zeroes and adds back more cells per nonuniform point. The add step reads and writes every subgrid cell's counterpart in the shared fine grid, and once the subgrids no longer fit in cache their own cells travel to and from memory as well, so a larger subgrid per point raises the bandwidth demand of the stage that Section~\ref{sec:memory_bound} identified as its limit.
 
@@ -104,7 +104,7 @@ where $q$ is the fraction of a slab a subproblem consumes and $g$ the probabilit
 \end{figure}
 
 Both the maximum subproblem size and the bin dimensions therefore determine the total number of subgrid cells written, but not in the same way. $S_{\max}$ changes the number of subproblems, and with it the number of times the padding $w$ is added. Of the bin dimensions, only $b_x$ acts linearly, contributing the additive slack that comes from sorting into bins rather than sorting fully. The dimensions beyond $x$ do not: a larger $b_y$ makes every subgrid taller, but only the subgrids that do not wrap around become narrower. In three dimensions $b_z$ repeats the pattern one level up: it enlarges the subgrids that wrap along the third dimension, while the others grow in proportion.
-\section{Subproblem size}
+\section{Subproblem Size}
 
 During the spreading stage, nonuniform points are partitioned into spatially localised subproblems so that each subproblem's contribution to the fine grid can be accumulated independently. The parameter $S_{\max}$ (exposed in the FINUFFT interface as \texttt{spread\_max\_sp\_size}) sets an upper bound on the number of nonuniform points assigned to any single subproblem. It has two opposing effects in terms of memory demand.
 
@@ -144,7 +144,7 @@ $S_{\max}$ moves the terms in opposite directions: raising it lowers $\lambda$ b
 
 \subsection{The Current Heuristic}
 The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\text{thr}}$ in two and three dimensions, and to the minimum of $10^4$ and $M/n_{\text{thr}}$ in one. These constants are suboptimal, because a fixed number of points need not land on the balance point that minimises memory demand. 
-\section{Bin size}
+\section{Bin Size}
 
 Before spreading, FINUFFT sorts all points into bins with an incomplete histogram sort. Sorting is incomplete in the sense that points are grouped into bins but left in arbitrary order within a bin, which is enough to give the spreader most of the cache locality of a full sort at a fraction of its cost: the histogram sort runs in $O(n)$ time and $O(n_{\mathrm{bins}})$ space, against $O(n \log n)$ for a comparison sort. Figure~\ref{fig:binsort_locality} shows three levels of sorting applied to the same point set -- none at all, coarse bins and FINUFFT's default bins -- with each point coloured by its position in the array the spreader then reads.
 
@@ -197,7 +197,7 @@ The second limit is the cache. Points keep an arbitrary order inside a bin, so w
     \label{eq:padded_bin}
 \end{equation}
 is written repeatedly as the bin is consumed, so spreading slows once it no longer fits in the L1 data cache (Section~\ref{sec:eval_bins}). A bin is therefore only allowed to grow while the padded region of Equation~\eqref{eq:padded_bin} stays within $0.9$ of L1d, which leaves room for the kernel values and the staging buffer the stage also keeps in L1. 
-\section{Parameter selection algorithm}
+\section{Parameter Selection Algorithm}
 \label{sec:selection_algorithm}
 The estimates of this chapter combine into a procedure that chooses the bin dimensions and $S_{\max}$ for a given transform before it runs. Its inputs are the dimension $d$, the precision, the fine grid $N_1 \times \dots \times N_d$, the number of points $M$, the number of threads $n_{\mathrm{thr}}$, the kernel width $w$, and the sizes of the L1d, L2 and L3 caches. It assumes uniformly distributed points and needs no measurement of the input.
 \begin{enumerate}
