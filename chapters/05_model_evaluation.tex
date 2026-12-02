@@ -6,19 +6,19 @@ This chapter tests the models of Chapter~\ref{ch:sigma_selection} against measur
 
 The chapter follows the order of the models. It first validates the two costs of the upsampling factor. It then compares the predicted subgrid size, memory traffic and cache limit of the bins with measurement. Finally, it evaluates the selection algorithm built on these models against the library defaults on a set of test transforms that differ from the reference transform the models were developed on.
 
-\section{Upsampling Factor}
+\section{Evaluating the Upsampling Factor Models}
 
 The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are validated separately. Both were measured with Google Benchmark~\cite{googlebenchmark} on the platform of Section~\ref{sec:platform}: spreading on a single thread, where its cost follows the operation count the model predicts, and the FFT on one thread and on all threads, to show where its cost departs from the asymptotic estimate.
 
 \subsection{Validating the Spreading Cost Model}
 \label{sec:validate_spreading}
 
-To validate the $w^d$ scaling predicted by the model, spreading time was measured on a single thread across one, two and three dimensions for a range of $\sigma$ values at tolerance $\varepsilon = 10^{-6}$. As shown in Figure~\ref{fig:sigma_sweep_1e6}, the theoretical curves follow the same trajectory as the measurements, including the location of the minimum. The one exception is the step the model predicts at $\sigma = 1.35$ in two dimensions, which the measurement does not show. Throughput changes in steps, because spreading is vectorised and at every kernel size the number of operations rounds up to the nearest multiple of the SIMD width. Figure~\ref{fig:sigma_sweep_all} in Appendix~\ref{app:maxsp_sweeps} shows the same graphs for a range of common transform configurations at several tolerances.
+To validate the $w^d$ scaling predicted by the model, spreading time was measured on a single thread across one, two and three dimensions for a range of $\sigma$ values at tolerance $\varepsilon = 10^{-6}$ using double precision values. As shown in Figure~\ref{fig:sigma_sweep_1e6}, the theoretical curves follow the same trajectory as the measurements, including the location of the minimum. The one exception is the step the model predicts at $\sigma = 1.35$ in two dimensions, which the measurement does not show. Throughput changes in steps, because spreading is vectorised and at every kernel size the number of operations rounds up to the nearest multiple of the SIMD width. Figure~\ref{fig:sigma_sweep_all} in Appendix~\ref{app:maxsp_sweeps} shows the same graphs for a range of common transform configurations at several tolerances.
 
 \begin{figure}[ht]
     \centering
     \includegraphics[width=\textwidth]{figures/sigma_sweep/sigma_sweep_1e6.pdf}
-    \caption{Measured spreading time and modelled cost against $\sigma$, $\varepsilon = 10^{-6}$, double precision, on one thread of the test~\mbox{platform}.}
+    \caption{Measured spreading time and modelled cost against $\sigma$, $\varepsilon = 10^{-6}$, single thread ~\mbox{platform}.}
     \label{fig:sigma_sweep_1e6}
 \end{figure}
 
