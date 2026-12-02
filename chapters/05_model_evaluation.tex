@@ -150,7 +150,7 @@ Table~\ref{tab:subgrid_pred} compares the three predictions of Equations~\eqref{
 
 Against the line counts of the processor's memory controllers, the estimate of reads plus writes of Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes} has a median error of $7\%$ over $360$ measured configurations, listed in Appendix~\ref{app:traffic}.
 
-Figure~\ref{fig:maxsp_traffic_model} compares the estimate of reads plus writes with the measured spreading time for the reference transform on $1$, $10$ and $20$ threads. On a single thread the best performance is at $S_{\max} \approx 10^5$ and the curve is convex, while on $20$ threads it becomes flat and the best-performing values lie at both ends of the range.
+Figure~\ref{fig:maxsp_traffic_model} compares the estimate of reads plus writes with the measured spreading time for the reference transform on $1$, $10$ and $20$ threads. On a single thread the best performance is at $S_{\max} \approx 10^5$ and the curve is convex, with the slowest values at both ends of the range. With more threads the curve becomes flatter, and the worst performance shifts from the edges towards the centre: on $20$ threads the slowest and the fastest $S_{\max}$ differ by a factor of $1.20$ rather than $1.30$, and a peak appears in the middle of the range, at $S_{\max} \approx 16{,}000$, with the best values on either side of it.
 
 \begin{figure}[ht]
     \centering
