@@ -51,10 +51,10 @@ Transforms were driven by the test programs that ship with FINUFFT (\texttt{perf
 Measurements used one reference transform, chosen to be large enough that its working set far exceeds the L3 cache:
 
 \begin{itemize}
-    \item a type~1 transform in two dimensions, in double precision
-    \item $M = 2^{30}/32 = 33{,}554{,}432$ nonuniform points, so that the point data (two coordinates and one complex strength, $32$ bytes per point) occupies one gibibyte
-    \item $N_1 = N_2 = 5793$ Fourier modes, the integer nearest $\sqrt{M}$, which gives a density of $\rho = M/(N_1 N_2) \approx 1$ point per mode
-    \item requested tolerance $\varepsilon = 10^{-6}$
+    \item a type~1 transform in two dimensions, in double precision;
+    \item $M = 2^{30}/32 = 33{,}554{,}432$ nonuniform points, so that the point data (two coordinates and one complex strength, $32$ bytes per point) occupies one gibibyte;
+    \item $N_1 = N_2 = 5,793$ Fourier modes, the integer nearest $\sqrt{M}$, which gives a density of $\rho = M/(N_1 N_2) \approx 1$ point per mode;
+    \item requested tolerance $\varepsilon = 10^{-6}$;
     \item points drawn uniformly at random over the domain.
 \end{itemize}
 
@@ -103,7 +103,7 @@ Table~\ref{tab:param_stages} shows which calls each parameter acts on. The param
 
 A Gaussian-process-based Bayesian optimizer~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}, searched the joint parameter space and determined the contribution of each configuration parameter. The search space included \texttt{spread\_max\_sp\_size} ($S_{\max}$), \texttt{spread\_sort}, \texttt{upsampfac}, \texttt{spread\_nthr\_atomic} and the two bin dimensions $b_x$ and $b_y$, sampled from the ranges given in Section~\ref{sec:problem_statement}. For each configuration, the optimizer ran the reference transform of Section~\ref{sec:workload} on all $40$ hardware threads and measured the total time of \texttt{setpts} and \texttt{execute}.
 
-The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults; Table~\ref{tab:gp_best} lists the parameters of both. A single trial can be favoured by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2000$ for the same transform.
+The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults; Table~\ref{tab:gp_best} lists the parameters of both. A single trial can be favoured by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2,000$ for the same transform.
 
 Figure~\ref{fig:gp_histogram} shows the distribution of times across all completed trials on a logarithmic axis, with both configurations of Table~\ref{tab:gp_best} marked. Most trials lie within a factor of a few of the default, and a tail of slow configurations runs past the eight-second cap at which trials were stopped.
 
@@ -113,7 +113,7 @@ Figure~\ref{fig:gp_histogram} shows the distribution of times across all complet
         \hline
         \textbf{Parameter} & \textbf{Default} & \textbf{Best value found} \\
         \hline
-        \texttt{spread\_max\_sp\_size} ($S_{\max}$) & $10^5$ & $2097$ \\
+        \texttt{spread\_max\_sp\_size} ($S_{\max}$) & $10^5$ & $2,097$ \\
         \texttt{spread\_sort} & 1 (on) & 1 (on) \\
         \texttt{upsampfac} & 1.25 & 1.25 \\
         \texttt{spread\_nthr\_atomic} & $10$ & $10$ \\
