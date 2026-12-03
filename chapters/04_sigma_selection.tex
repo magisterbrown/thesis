@@ -13,6 +13,7 @@ Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a
 The current FINUFFT heuristic for $\sigma$ selection is a simple table lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
 
 \subsection{Proposed Spreading Cost Model}
+\label{spcost}
 
 The spreading stage accumulates contributions from each of the $M$ non-uniform source points onto a $w^d$ neighbourhood of grid cells. The minimum kernel half-width $w$ required to achieve tolerance $\varepsilon$ at upsampling $\sigma$ in $d$ dimensions is
 \begin{equation}
