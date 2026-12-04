@@ -76,13 +76,9 @@ def main():
                              for i in range(len(nthreads_vals))])
     color_of = dict(zip(nthreads_vals, colors))
 
-    fig, axes = plt.subplots(len(dims), len(precs),
-                             figsize=(6.0 * len(precs), 3.9 * len(dims)),
-                             squeeze=False)
-
     for i, dim in enumerate(dims):
         for j, prec in enumerate(precs):
-            ax = axes[i][j]
+            fig, ax = plt.subplots(figsize=(6.0, 3.9))
             subset = [r for r in rows if r["dim"] == dim and r["prec"] == prec]
             by_threads = defaultdict(list)
             for r in subset:
@@ -128,7 +124,6 @@ def main():
                     ax.text(val, 0.98, label, transform=ax.get_xaxis_transform(),
                             rotation=90, va="top", ha="right", color="grey", fontsize=8)
 
-            ax.set_title(f"dim={dim}, prec={PREC_NAME.get(prec, prec)}")
             ax.set_xlabel(r"$\sigma N$ (per-axis size of the fine grid)")
             ax.set_ylabel("throughput (Mpoint/s)")
             ax.grid(True, which="both", linestyle=":", linewidth=0.5)
@@ -137,10 +132,13 @@ def main():
             if i == 0 and j == 0:
                 ax.legend(fontsize=8, loc="lower left", framealpha=0.9)
 
-    fig.tight_layout()
-    fig.savefig(HERE / "ducc_fft_scaling.pdf")
-    fig.savefig(HERE / "ducc_fft_scaling.png", dpi=200)
-    print("wrote", HERE / "ducc_fft_scaling.pdf", "and .png")
+            # One file per panel; LaTeX places them as subfigures (a)-(f).
+            fig.tight_layout()
+            stem = f"ducc_fft_{dim}d_{'single' if prec == 'f' else 'double'}"
+            fig.savefig(HERE / f"{stem}.pdf")
+            fig.savefig(HERE / f"{stem}.png", dpi=200)
+            plt.close(fig)
+            print("wrote", HERE / f"{stem}.pdf", "and .png")
 
 
 if __name__ == "__main__":

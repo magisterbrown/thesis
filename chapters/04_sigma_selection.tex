@@ -22,9 +22,10 @@ The spreading stage accumulates contributions from each of the $M$ non-uniform s
 \end{equation}
 This is not a model of our own but the rule the library itself applies: \eqref{eq:kernel_width} is \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
 The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorised, so the per-point work scales as
-\[
+\begin{equation}
     \left\lceil \frac{w}{W_{\mathrm{simd}}} \right\rceil \cdot w^{d-1},
-\]
+    \label{eq:simd_cost}
+\end{equation}
 where $W_{\mathrm{simd}}$ is the SIMD vector width in grid points. Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
 
 \subsection{FFT Cost Model}
@@ -193,6 +194,7 @@ A bin size therefore trades the add traffic of Equations~\eqref{eq:spread_reads}
 \end{figure}
 
 \subsection{Other Limits on the Bin Dimensions}
+\label{sec:bin_limits}
 
 Two further limits restrict which bins are worth considering. The first is their shape, which should follow the order of the dimensions in memory, $b_x \ge b_y \ge b_z$. Sorted points are stored in $x$-major order, so keeping the bins widest along the $x$ axis allows the prefetcher to find longer contiguous chunks in memory.
 

@@ -27,9 +27,10 @@ Writes two figures:
   sigma_sweep_1e6_{1,2,3}d.pdf
                         one figure per dimension at tol 1e-6, double precision,
                         placed as subfigures (a)-(c) in the main text.
-  sigma_sweep_all.pdf   every (configuration, tolerance) pair, one panel each,
-                        configurations down the page and tolerances across.
-                        The appendix figure.
+  all/<dim>d_<prec>_<tol>.pdf
+                        every (configuration, tolerance) pair as its own figure,
+                        placed as subfigures of the appendix figure; the LaTeX
+                        for them is written to all/subfigures.tex.
 """
 import csv
 import pathlib
@@ -74,28 +75,28 @@ def grid_label(config: str, dim: int) -> str:
     return r"$\times$".join(config.split("-", 1)[0].split("x")[:dim])
 
 
-def twin_panel(ax, pts: list, title: str, legend: bool = False):
+def twin_panel(ax, pts: list, title: str, legend: bool = False, fs: float = 1.0):
     """Measured cpu time on the left axis, modelled complexity on a twin axis
     at the right, each axis labelled in its series' colour."""
     xs = [p["upsampfac"] for p in pts]
 
-    l1, = ax.plot(xs, [p["cpu_time_ns"] / 1e6 for p in pts], "-o", lw=1.6,
-                  ms=3.5, color=TIME_COLOR, label="CPU time", zorder=3)
-    ax.set_ylabel("CPU time [ms]", color=TIME_COLOR, fontsize=9)
-    ax.tick_params(axis="y", colors=TIME_COLOR, labelsize=8)
-    ax.tick_params(axis="x", labelsize=8)
+    l1, = ax.plot(xs, [p["cpu_time_ns"] / 1e6 for p in pts], "-o", lw=1.6*fs,
+                  ms=3.5*fs, color=TIME_COLOR, label="CPU time", zorder=3)
+    ax.set_ylabel("CPU time [ms]", color=TIME_COLOR, fontsize=9*fs)
+    ax.tick_params(axis="y", colors=TIME_COLOR, labelsize=8*fs)
+    ax.tick_params(axis="x", labelsize=8*fs)
 
     rax = ax.twinx()
-    l2, = rax.plot(xs, [p["complexity"] for p in pts], "-s", lw=1.6, ms=3.5,
+    l2, = rax.plot(xs, [p["complexity"] for p in pts], "-s", lw=1.6*fs, ms=3.5*fs,
                    color=CPLX_COLOR, label="Complexity", zorder=2)
-    rax.set_ylabel("Modelled complexity [ops]", color=CPLX_COLOR, fontsize=9)
-    rax.tick_params(axis="y", colors=CPLX_COLOR, labelsize=8)
+    rax.set_ylabel("Modelled complexity [ops]", color=CPLX_COLOR, fontsize=9*fs)
+    rax.tick_params(axis="y", colors=CPLX_COLOR, labelsize=8*fs)
 
-    ax.set_title(title, fontsize=9)
-    ax.set_xlabel(r"upsampling factor $\sigma$", fontsize=9)
+    ax.set_title(title, fontsize=9*fs)
+    ax.set_xlabel(r"upsampling factor $\sigma$", fontsize=9*fs)
     # one legend serves the figure: every panel draws the same two series
     if legend:
-        ax.legend(handles=[l1, l2], fontsize=8, loc="upper right",
+        ax.legend(handles=[l1, l2], fontsize=8*fs, loc="upper right",
                   framealpha=0.95)
     ax.grid(True, ls=":", lw=0.6, alpha=0.7)
     ax.set_axisbelow(True)
@@ -128,33 +129,23 @@ def main_figures(rows: list) -> dict:
     return figs
 
 
-def appendix_figure(rows: list):
-    """Every (configuration, tolerance) pair: configurations down, tolerances
-    across, so a row shows how the model's agreement changes with tolerance."""
+def appendix_figures(rows: list) -> list:
+    """Every (configuration, tolerance) pair as its own figure, ordered by
+    dimension, precision and descending tolerance; LaTeX lays them out as
+    subfigures. Returns [(stem, fig, caption)]."""
     groups = by_config_and_tol(rows)
-    configs = sorted({c for c, _ in groups},
-                     key=lambda c: (groups[[k for k in groups if k[0] == c][0]][0]["dim"],
-                                    groups[[k for k in groups if k[0] == c][0]][0]["size"],
-                                    groups[[k for k in groups if k[0] == c][0]][0]["prec"],
-                                    c))
-    tols_of = {c: sorted({t for cc, t in groups if cc == c}, reverse=True)
-               for c in configs}
-
-    nrows, ncols = len(configs), max(len(t) for t in tols_of.values())
-    fig, axes = plt.subplots(nrows, ncols, figsize=(4.0 * ncols, 3.1 * nrows),
-                             squeeze=False)
-
-    for i, cfg in enumerate(configs):
-        for j, tol in enumerate(tols_of[cfg]):
-            pts = groups[(cfg, tol)]
-            r = pts[0]
-            title = f"{r['dim']}D, {PREC_NAME[r['prec']]}, tol={tol:.0e}"
-            twin_panel(axes[i][j], pts, title, legend=(i == 0 and j == 0))
-        for j in range(len(tols_of[cfg]), ncols):
-            axes[i][j].axis("off")
-
-    fig.tight_layout()
-    return fig
+    out = []
+    for (cfg, tol) in sorted(groups, key=lambda k: (groups[k][0]["dim"],
+                                                   groups[k][0]["prec"], -k[1])):
+        pts = groups[(cfg, tol)]
+        r = pts[0]
+        fig, ax = plt.subplots(figsize=(2.4, 2.25))
+        twin_panel(ax, pts, "", legend=not out, fs=0.8)
+        fig.tight_layout()
+        stem = f"{r['dim']}d_{PREC_NAME[r['prec']]}_{tol:.0e}"
+        cap = f"{r['dim']}D, {PREC_NAME[r['prec']]}, tol={tol:.0e}"
+        out.append((stem, fig, cap))
+    return out
 
 
 def main():
@@ -163,7 +154,20 @@ def main():
         raise SystemExit(f"no rows read from {CSV}")
 
     figs = main_figures(rows)
-    figs["sigma_sweep_all"] = appendix_figure(rows)
+    (HERE / "all").mkdir(exist_ok=True)
+    tex = []
+    for stem, fig, cap in appendix_figures(rows):
+        figs[f"all/{stem}"] = fig
+        tex.append((stem, cap))
+    with open(HERE / "all" / "subfigures.tex", "w") as f:
+        for i, (stem, cap) in enumerate(tex):
+            f.write("    \\begin{subfigure}[b]{0.24\\textwidth}\n"
+                    "        \\centering\n"
+                    f"        \\includegraphics[width=\\textwidth]{{figures/sigma_sweep/all/{stem}.pdf}}\n"
+                    f"        \\caption{{{cap}}}\n"
+                    f"        \\label{{fig:sigma_sweep_all_{stem}}}\n"
+                    "    \\end{subfigure}\n")
+            f.write("    \\hfill\n" if i % 4 != 3 else "\n")
     for name, fig in figs.items():
         fig.savefig(HERE / f"{name}.pdf", bbox_inches="tight")
         fig.savefig(HERE / f"{name}.png", dpi=200, bbox_inches="tight")
