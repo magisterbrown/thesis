@@ -34,7 +34,8 @@ The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next23
 
 \section{Subgrid Size}
 \label{sec:subgrid_size}
-The total size of all subgrids influences the memory demand of spreading. A subgrid is a cuboid that wraps all the points assigned to its subproblem, padded by the kernel width. Subproblems themselves are picked from a partially bin-sorted array of points: rather than fully sorting all points by position, the points are only sorted into coarse bins, and each subproblem is then formed by taking a contiguous run of $S_{\max}$ points from this partially-sorted array. Because the points are randomly distributed, the subgrids of different subproblems sometimes overlap, so the sum of all subgrid areas exceeds the area of the fine grid. Figure~\ref{fig:subgrid_overlap} shows how the first 20 such cuboids are written into the global grid, and how much they overlap one another along both axes. The rest of this section shows that the two parameters under consideration act on the subgrid in the same direction: increasing the bin size or decreasing $S_{\max}$ makes the sum of subgrids larger relative to the number of points they hold, so the stage zeroes and adds back more cells per nonuniform point. The add step reads and writes every subgrid cell's counterpart in the shared fine grid, and once the subgrids no longer fit in cache their own cells travel to and from memory as well, so a larger subgrid per point raises the bandwidth demand of the stage that Section~\ref{sec:memory_bound} identified as its limit.
+This section explain 
+The total size of all subgrids influences the memory demand of spreading. A subgrid is a cuboid that wraps all the points assigned to its subproblem, padded by the kernel width. Subproblems themselves are picked from a partially bin-sorted array of points: rather than fully sorting all points by position, the points are only sorted into coarse bins, and each subproblem is then formed by taking a contiguous run of $S_{\max}$ points from this partially-sorted array. Because the points are randomly distributed, the subgrids of different subproblems sometimes overlap, so the sum of all subgrid areas exceeds the area of the fine grid. Figure~\ref{fig:subgrid_overlap} shows how the first 20 such cuboids are written into the global grid, and how much they overlap one another along both axes. The rest of this section shows that the two parameters under consideration act on the subgrid in the same direction: increasing the bin size or decreasing $S_{\max}$ makes the sum of subgrids larger relative to the number of points they hold, so the stage clears and adds back more cells per nonuniform point. The add step reads and writes every subgrid cell's counterpart in the shared fine grid, and once the subgrids no longer fit in cache their own cells travel to and from memory as well, so a larger subgrid per point raises the bandwidth demand of the stage that Section~\ref{sec:memory_bound} identified as its limit.
 
 \subsection{Estimating Average Subgrid Size}
 
@@ -110,44 +111,54 @@ where $q$ is the fraction of a slab a subproblem consumes and $g$ the probabilit
 \end{figure}
 
 Both the maximum subproblem size and the bin dimensions therefore determine the total number of subgrid cells written, but not in the same way. $S_{\max}$ changes the number of subproblems, and with it the number of times the padding $w$ is added. Of the bin dimensions, only $b_x$ acts linearly, contributing the additive slack that comes from sorting into bins rather than sorting fully. The dimensions beyond $x$ do not: a larger $b_y$ makes every subgrid taller, but only the subgrids that do not wrap around become narrower. In three dimensions $b_z$ repeats the pattern one level up: it enlarges the subgrids that wrap along the third dimension, while the others grow in proportion.
-\section{Subproblem Size}
+\section{Memory Workloads during Spreading}
+This section estimates memory demand during spreading stage. Spreading processes each batch of non uniform points in 4 internal steps Gathering, Clearing, Computing Spreading Kernel. Very small transforms that fully fit in cache produce almost none memory traffic, but larger transforms have a following pattern:
+Gathering and Adding are first and last steps in batch processesing they always generate memory requests. Amount of loads Gather do stays constant, while number of stores that Adding does varies, but it is always less than 0. At the same time Clearing and Spreading kernel steps just operate on data in a batch. If input and result buffers fit in cache no memory requests spill to RAM. Main traid off disucssed here happens between number of overhead writes during addind and spill during internal steps. Further model expalins why reducing spill increases adding overhead.
 
-During the spreading stage, nonuniform points are partitioned into spatially localised subproblems so that each subproblem's contribution to the fine grid can be accumulated independently. The parameter $S_{\max}$ (exposed in the FINUFFT interface as \texttt{spread\_max\_sp\_size}) sets an upper bound on the number of nonuniform points assigned to any single subproblem. It has two opposing effects in terms of memory demand.
+\subsection{Spreading Algorithm Analysiz}
+This section explains memory operations happens at each step. Then we estimate memory demand per input processing point.
+\begin{enumerate}
+    \item \emph{Gather.} The $d$ coordinates and the strength of a point are loaded into processing buffer. If buffer does not fit in cache values from previous interation need to be loaded before program overwrites them and also new writes into it get evicted into the memory.
 
-The first factor is the size of the subgrids. Every subgrid must be zeroed before spreading and added to the fine grid afterwards, so each of its cells costs memory traffic. Section~\ref{sec:subgrid_size} showed that a subgrid is larger than the region its points occupy. This overhead can be measured as the number of subgrid cells per point: the average subgrid size $A_d$ from Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}, divided by the number of points in the subproblem, $A_d/S_{\max}$. Every extra cell therefore adds overhead to each point.
+    \item \emph{Clearing.} This step zeroes out another buffer that stores subproblem processing resutls. In case it is larger than cache part of it spills into dram after wipe out and need to be loaded back. 
 
-The second factor works in the opposite direction. Before spreading a subproblem, each thread copies the coordinates and strengths of its points into a staging buffer of size $(d+2)\,\texttt{sizeof(PREC)}\,S_{\max}$ bytes, $d$ words for the coordinates, where $d$ is the number of dimensions, and two for the complex strength of each point, so its size grows linearly with $S_{\max}$. While the buffer fits in the core's private L2 cache, the lines written for one subproblem stay in cache until the next one overwrites them. Once it no longer fits, buffer lines are evicted during gathering and must be fetched from memory when the kernel processes them, so the gather step suffers more cache misses and stalls. The same increase in $S_{\max}$ that makes the subgrid smaller per point therefore makes the gather miss more, and very large subgrids eventually leave the L3 cache as well. $S_{\max}$ trades memory traffic in the add step against memory traffic in the gather step.
+    \item \emph{Spreading kernel.} At this step points are fetched from a buffer and results are written to subgrid.
 
-The two effects can be put on one scale by estimating the number of DRAM lines (64 bytes) the spreading stage reads and writes per nonuniform point. Each subproblem holds about $S_{\max}$ points; write $A_d(S_{\max})$ for its mean subgrid size. Then
-\begin{align}
-    \lambda &= \frac{A_d(S_{\max})}{S_{\max}} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_terms}\\
-    \beta   &= \frac{(d+2)\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_beta}\\
-    u       &= \frac{w^d}{1+\rho\,w^d} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}, \label{eq:traffic_u}
-\end{align}
-where $\lambda$ is the number of subgrid cache lines per point, $\beta$ the number of cache lines that store the coordinates and the strength of a point, and $u$ the number of unique subgrid lines touched by the spreading kernel per point. Whether the subgrid and the buffer stay in cache is modeled by log-linear interpolation between the size at which each starts to spill and the size at which it no longer fits at all,
+    \item \emph{Adding.} Finally whole subgrid is written into full grid with all results.
+\end{enumerate}
+
+We can split demand in dependent and independent on cache size. 
+
+The cache-independent memory demand comes from the first and the last step. In the \emph{Gather} step, each point loads $d + 2$ floating-point values, its $d$ coordinates and the real and imaginary parts of its strength. In the \emph{Adding} step, the part of the fine grid that the subgrid covers is read and written back, $\lambda$ reads and $\lambda$ writes per point, where $\lambda$ is the number of floating-point values of the subgrid per point, two for each complex cell,
+\begin{equation}
+    \lambda = \frac{2\,A_d(S_{\max})}{S_{\max}},
+    \label{eq:traffic_terms}
+\end{equation}
+with $A_d(S_{\max})$ the mean subgrid size of Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}. 
+
+The cache-dependent memory demand is calculated in two steps. First, the memory operations of each step are counted per point, assuming that they all miss the cache. The \emph{Gather} step writes the point into the staging buffer, whose lines are fetched before they are overwritten, which costs $d + 2$ reads and $d + 2$ writes, one for each floating-point value of the point. The \emph{Clearing} step fetches the subgrid lines and writes them back cleared, $\lambda$ reads and $\lambda$ writes. The \emph{Spreading kernel} reads the point back from the staging buffer and fetches and writes back the $u$ unique subgrid values its kernel covers, $(d + 2) + u$ reads and $u$ writes, where
+\begin{equation}
+    u = \frac{2\,w^d}{1+\rho\,w^d}.
+    \label{eq:traffic_u}
+\end{equation}
+The kernel of one point covers $w^d$ cells, but at density $\rho$ the kernels of neighbouring points overlap, so a line fetched for one point is reused by the following ones; the factor $1/(1+\rho\,w^d)$ counts only the cells that are new to each point. At low density $u$ approaches the $2\,w^d$ values of the full kernel, and at high density it approaches $2/\rho$, the values of the fine-grid cells per point. The \emph{Adding} step reads the finished subgrid back, and its modified lines are written back to memory when they are evicted, $\lambda$ reads and $\lambda$ writes. In total, the staging buffer accounts for $2(d + 2)$ reads and $d + 2$ writes per point, and the subgrid for $2\lambda + u$ reads and $2\lambda + u$ writes.
+
+Second, the share of these reads and writes that actually miss the cache is estimated. A subproblem uses two buffers, the subgrid and the staging buffer of its points, and the fraction of misses is estimated from the size of each buffer relative to the cache. If a buffer is at least twice as large as the thread's share of the L3 cache, $C_3$, all its memory operations are assumed to miss. Below that size, the gradual rise in memory operations is estimated by log-linear interpolation between the size at which the buffer starts to spill and twice $C_3$, with the buffer sizes given in bytes and $\texttt{sizeof(PREC)}$ the size of one floating-point number, $4$ bytes in single and $8$ bytes in double precision,
 \begin{equation}
     \begin{aligned}
         h_{\mathrm{sub}} &= \mathrm{ramp}\Bigl(2\,\texttt{sizeof(PREC)}\, A_d(S_{\max});\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr), \\
-        h_{\mathrm{buf}} &= \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ C_2,\ 2\, C_3\Bigr),
+        h_{\mathrm{buf}} &= \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr),
     \end{aligned}
     \label{eq:traffic_ramps}
 \end{equation}
-where $\mathrm{ramp}(x; a, c) = \min\bigl(1, \max(0, \ln(x/a) / \ln(c/a))\bigr)$, $C_2$ is the size of the core's private L2 cache, and $C_3$ is the thread's share of the L3 cache. The buffer ramp starts at $C_2$ rather than at a fraction of $C_3$ because the buffer is read back by the kernel immediately after it is written, so it is fast only while it stays in L2.
-Spreading a subproblem causes the following reads and writes:
-\begin{enumerate}
-    \item \emph{Gather.} The $d + 1$ coordinates and the strength of each point are read from the input arrays and written into the staging buffer. Once the buffer no longer fits in cache, each of its lines is fetched before it is written ($\beta\, h_{\mathrm{buf}}$ reads) and written back to memory afterwards ($\beta\, h_{\mathrm{buf}}$ writes).
-    \item \emph{Zeroing.} The subgrid is cleared before spreading. Once it no longer fits in cache, each of its lines is fetched before it is cleared ($\lambda\, h_{\mathrm{sub}}$ reads) and the cleared lines are written back ($\lambda\, h_{\mathrm{sub}}$~writes).
-    \item \emph{Spreading kernel.} The kernel reads the points back from the buffer, fetching them again if they have been evicted ($\beta\, h_{\mathrm{buf}}$ reads), and updates the subgrid lines covered by the kernels of the points, fetching and writing back the $u$ unique lines ($u\, h_{\mathrm{sub}}$ reads and writes).
-    \item \emph{Adding.} The finished subgrid is read back ($\lambda\, h_{\mathrm{sub}}$ reads) and written back once more ($\lambda\, h_{\mathrm{sub}}$ writes), and the matching part of the fine grid is read and written ($\lambda$ reads and $\lambda$ writes).
-\end{enumerate}
+where $\mathrm{ramp}(x; a, c) = \min\bigl(1, \max(0, \ln(x/a) / \ln(c/a))\bigr)$. Both buffers start to spill at half of $C_3$. 
 
-The total numbers of reads and writes per point are
+Finally, the memory demand of the spreading stage is estimated by adding the cache-independent operations to the cache-dependent ones, each multiplied by the fraction of its buffer that spills. This gives the numbers of DRAM lines read and written per point,
 \begin{align}
-    \mathrm{reads}  &= (d + 1) + 2\beta\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda, \label{eq:spread_reads}\\
-    \mathrm{writes} &= \beta\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda. \label{eq:spread_writes}
+    \mathrm{reads}  &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2) + 2(d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr), \label{eq:spread_reads}\\
+    \mathrm{writes} &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr), \label{eq:spread_writes}
 \end{align}
-
-$S_{\max}$ moves the terms in opposite directions: raising it lowers $\lambda$ but raises $h_{\mathrm{buf}}$ and $h_{\mathrm{sub}}$, which is the trade-off described above.
+where the factor $\texttt{sizeof(PREC)}/64$ converts floating-point values into $64$-byte cache lines.
 
 \subsection{The Current Heuristic}
 The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\text{thr}}$ in two and three dimensions, and to the minimum of $10^4$ and $M/n_{\text{thr}}$ in one. These constants are suboptimal, because a fixed number of points need not land on the balance point that minimises memory demand. 
@@ -172,14 +183,14 @@ The traffic can be estimated in the same terms as that of the spreading stage. B
     \label{eq:sort_counts_miss}
 \end{equation}
 In the placement pass the thread keeps, besides its histogram, one partly filled $64$-byte line of \texttt{ret} open for every bin, but never more lines than its share of \texttt{ret} holds, $M/(8 n_t)$, since each line takes eight indices.
-Leaving out the compulsory traffic, which is the same for every bin size -- the coordinates read once by each pass and one line of \texttt{ret} written for every eight points -- and adding the passes that zero the histograms and turn them into offsets, the bin-dependent traffic of the sort is
+Leaving out the compulsory traffic, which is the same for every bin size -- the coordinates read once by each pass and one line of \texttt{ret} written for every eight points -- and adding the passes that clear the histograms and turn them into offsets, the bin-dependent traffic of the sort is
 \begin{align}
     \mathrm{reads}  &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M}, \label{eq:sort_reads}\\
     \mathrm{writes} &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M}\label{eq:sort_writes}
 \end{align}
 lines per nonuniform point. Each term belongs to one step of the sort:
 \begin{enumerate}
-    \item \emph{Zeroing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads.
+    \item \emph{Clearing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads.
     \item \emph{Counting pass.} Once the counter histogram no longer fits in cache, the counter line is fetched from memory and later written back ($P_{\mathrm{count}}$ reads and writes).
     \item \emph{Prefix sum.} The counters are turned into the offset at which each bin starts in \texttt{ret}, reading and writing the histogram once more, another $n_t n_{\mathrm{bins}}/(16 M)$ lines per point. Together the two steps give the last term of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}.
     \item \emph{Placement pass.} The coordinates are read again, the offset of the point's bin is read and advanced ($P_{\mathrm{place}}$ reads and writes), and the point's index is written into the open line of its bin in \texttt{ret}. One line of \texttt{ret} is written for every eight points; if the open line was evicted before it was full, it must be fetched again and written back once more (another $P_{\mathrm{place}}$ reads and writes).
