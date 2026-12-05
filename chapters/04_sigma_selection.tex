@@ -1,12 +1,12 @@
 % !TEX root = ../main.tex
-\chapter{Modeling Performance}
+\chapter{Modelling Performance}
 \label{ch:sigma_selection}
 
 This chapter models how the three parameters that remain after Chapter~\ref{ch:parameter_importance}, the upsampling factor, the maximum subproblem size and the bin dimensions, affect the cost of a transform, so that a configuration can be chosen before the transform runs. Each model counts the quantity that limits the stage the parameter acts on. The upsampling factor trades the work of spreading against the work of the FFT, so both are modelled as operation counts. The maximum subproblem size and the bin dimensions shape how much data spreading and sorting move, and on a machine whose cores are all in use it is this memory traffic, not the arithmetic, that sets the time of spreading.
 
 The chapter first models the two costs (spreading and FFT) of the upsampling factor. It then derives the average size of a subgrid, which both spreader parameters determine, and builds on it a model of the memory traffic of spreading as a function of the maximum subproblem size and of sorting as a function of the bin dimensions. Finally, it combines these models into an algorithm that selects the spreader parameters for a given transform. 
 
-\section{Modeling of the Upsampling Factor}
+\section{Modelling of the Upsampling Factor}
 
 Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the performance costs of the two stages separately.
 \subsection{The Existing Upsampling Factor Selection Approach}
@@ -111,23 +111,22 @@ where $q$ is the fraction of a slab a subproblem consumes and $g$ the probabilit
 \end{figure}
 
 Both the maximum subproblem size and the bin dimensions therefore determine the total number of subgrid cells written, but not in the same way. $S_{\max}$ changes the number of subproblems, and with it the number of times the padding $w$ is added. Of the bin dimensions, only $b_x$ acts linearly, contributing the additive slack that comes from sorting into bins rather than sorting fully. The dimensions beyond $x$ do not: a larger $b_y$ makes every subgrid taller, but only the subgrids that do not wrap around become narrower. In three dimensions $b_z$ repeats the pattern one level up: it enlarges the subgrids that wrap along the third dimension, while the others grow in proportion.
-\section{Memory Workloads during Spreading}
-This section estimates memory demand during spreading stage. Spreading processes each batch of non uniform points in 4 internal steps Gathering, Clearing, Computing Spreading Kernel. Very small transforms that fully fit in cache produce almost none memory traffic, but larger transforms have a following pattern:
-Gathering and Adding are first and last steps in batch processesing they always generate memory requests. Amount of loads Gather do stays constant, while number of stores that Adding does varies, but it is always less than 0. At the same time Clearing and Spreading kernel steps just operate on data in a batch. If input and result buffers fit in cache no memory requests spill to RAM. Main traid off disucssed here happens between number of overhead writes during addind and spill during internal steps. Further model expalins why reducing spill increases adding overhead.
+\section{Memory Workloads During Spreading}
+This section estimates the memory demand of the spreading stage. Spreading processes each batch of nonuniform points in four internal steps: gathering, clearing, the spreading kernel and adding. Very small transforms that fit entirely in cache produce almost no memory traffic, but larger transforms follow this pattern. Gathering and adding are the first and the last step of processing a batch, and they always generate memory requests. The number of loads the gather step performs stays constant, while the number of stores the add step performs varies. The clearing and spreading kernel steps, in contrast, only operate on the data of the batch, so if the input and result buffers fit in cache, none of their memory requests spill to main memory. The main trade-off discussed here is between the number of overhead writes during adding and the spill during the internal steps. The model below explains why reducing the spill increases the overhead of adding.
 
-\subsection{Spreading Algorithm Analysiz}
-This section explains memory operations happens at each step. Then we estimate memory demand per input processing point.
+\subsection{Spreading Algorithm Analysis}
+This subsection explains the memory operations of each step and then estimates the memory demand per nonuniform point.
 \begin{enumerate}
-    \item \emph{Gather.} The $d$ coordinates and the strength of a point are loaded into processing buffer. If buffer does not fit in cache values from previous interation need to be loaded before program overwrites them and also new writes into it get evicted into the memory.
+    \item \emph{Gather.} The $d$ coordinates and the strength of a point are loaded into a staging buffer. If the buffer does not fit in cache, its lines from the previous subproblem have to be loaded before they are overwritten, and the new writes into it are evicted to memory.
 
-    \item \emph{Clearing.} This step zeroes out another buffer that stores subproblem processing resutls. In case it is larger than cache part of it spills into dram after wipe out and need to be loaded back. 
+    \item \emph{Clearing.} This step clears the subgrid, a second buffer that stores the results of the subproblem. If the subgrid is larger than the cache, part of it spills to main memory after clearing and has to be loaded back.
 
-    \item \emph{Spreading kernel.} At this step points are fetched from a buffer and results are written to subgrid.
+    \item \emph{Spreading kernel.} The points are fetched from the staging buffer, and the results are written to the subgrid.
 
-    \item \emph{Adding.} Finally whole subgrid is written into full grid with all results.
+    \item \emph{Adding.} Finally, the whole subgrid is added to the fine grid.
 \end{enumerate}
 
-We can split demand in dependent and independent on cache size. 
+The memory demand can be split into a part that depends on the cache size and a part that does not. 
 
 The cache-independent memory demand comes from the first and the last step. In the \emph{Gather} step, each point loads $d + 2$ floating-point values, its $d$ coordinates and the real and imaginary parts of its strength. In the \emph{Adding} step, the part of the fine grid that the subgrid covers is read and written back, $\lambda$ reads and $\lambda$ writes per point, where $\lambda$ is the number of floating-point values of the subgrid per point, two for each complex cell,
 \begin{equation}
