@@ -16,18 +16,18 @@ To validate the spreading cost model of Section~\ref{spcost}, the spreading time
 
 The agreement between model and measurement was quantified over a wider set of transforms. The sweep covered one- and two-dimensional transforms, each in single precision at $\varepsilon = 10^{-2}$ to $10^{-5}$ and in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$, and three-dimensional transforms in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$. Every transform spread $M = 10^7$ points, and $\sigma$ was varied from $1.25$ to $2$ in steps of $0.05$. Figure~\ref{fig:sigma_sweep_all} in Appendix~\ref{app:maxsp_sweeps} shows all $20$ configurations.  Over the all  the Fisher-$z$ mean correlation between the predicted cost and the measured spreading time is $\bar r = 0.989$. 
 
-For each configuration, the agreement is measured by the Pearson correlation between the predicted costs $c_i$ and the measured times $t_i$ at the $n = 16$ values of $\sigma$,
+For each configuration, the agreement is measured by the Pearson correlation of Equation~\eqref{eq:pearson} between the predicted costs $c_i$ and the measured times $t_i$ at the $n = 16$ values of $\sigma$.
 \begin{equation}
-    r = \frac{\sum_i (c_i - \bar c)(t_i - \bar t)}{\sqrt{\sum_i (c_i - \bar c)^2 \sum_i (t_i - \bar t)^2}},
+    r = \frac{\sum_i (c_i - \bar c)(t_i - \bar t)}{\sqrt{\sum_i (c_i - \bar c)^2 \sum_i (t_i - \bar t)^2}}
     \label{eq:pearson}
 \end{equation}
-which is $1$ when the measured time is an exact linear function of the predicted cost. A correlation ignores the scale and offset of the two curves and therefore compares only their shapes, which is what the model is meant to predict: it counts operations, not seconds, and does not include the cost of the spreading stage that is independent of $\sigma$. The correlations of the individual configurations are averaged with Fisher's $z$-transformation~\cite{fisher1915},
+It is $1$ when the measured time is an exact linear function of the predicted cost. A correlation ignores the scale and offset of the two curves and therefore compares only their shapes, which is what the model is meant to predict: it counts operations, not seconds, and does not include the cost of the spreading stage that is independent of $\sigma$. The correlations of the $K$ individual configurations are averaged with Fisher's $z$-transformation~\cite{fisher1915}, given in Equation~\eqref{eq:fisher_z}.
 \begin{equation}
     z_k = \operatorname{artanh}(r_k) = \frac{1}{2} \ln \frac{1 + r_k}{1 - r_k}, \qquad
-    \bar r = \tanh\Bigl(\frac{1}{K} \sum_{k=1}^{K} z_k\Bigr),
+    \bar r = \tanh\Bigl(\frac{1}{K} \sum_{k=1}^{K} z_k\Bigr)
     \label{eq:fisher_z}
 \end{equation}
-over the $K$ configurations. A plain mean of $r$ is ill-suited to this, because $r$ is bounded by $1$ and its scale is compressed near that bound: an improvement from $0.90$ to $0.99$ reduces the unexplained variance tenfold, while one from $0.40$ to $0.49$ hardly changes it, yet both count the same in a plain mean. The transformed value $z$ is approximately normally distributed with a variance of $1/(n-3)$ that does not depend on $r$, so averaging $z$ weighs every configuration alike. A single poor configuration therefore does not dominate the average.
+A plain mean of $r$ is ill-suited to this, because $r$ is bounded by $1$ and its scale is compressed near that bound: an improvement from $0.90$ to $0.99$ reduces the unexplained variance tenfold, while one from $0.40$ to $0.49$ hardly changes it, yet both count the same in a plain mean. The transformed value $z$ is approximately normally distributed with a variance of $1/(n-3)$ that does not depend on $r$, so averaging $z$ weighs every configuration alike. A single poor configuration therefore does not dominate the average.
 
 Four configurations have a low correlation or cannot be assessed by correlation at all. In one-dimensional single precision at $\varepsilon = 10^{-2}$, $10^{-4}$ and $10^{-5}$ (Figures~\ref{fig:sigma_sweep_all_1d_single_1e-02}, \ref{fig:sigma_sweep_all_1d_single_1e-04} and~\ref{fig:sigma_sweep_all_1d_single_1e-05}), the kernel width does not change with $\sigma$, so the model predicts the same cost for every upsampling factor and $r$ is undefined; in two-dimensional single precision at $\varepsilon = 10^{-2}$ (Figure~\ref{fig:sigma_sweep_all_2d_single_1e-02}), the correlation is only $r = 0.47$. These cases may look like wrong predictions, but in three of them the measured time varies by at most $2.2\%$ over the whole range of $\sigma$, so their deviations from the model are mostly noise. 
   

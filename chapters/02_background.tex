@@ -17,12 +17,9 @@ open.
 \label{sec:ft}
 
 In 1822 Fourier claimed that any function can be decomposed into a sum of
-sine and cosine waves of different frequencies~\cite{fourier1822}. This idea
-led to the Fourier transform, which takes a function $f(x)$ as input and
-returns a function $\hat{f}(k)$ that gives the amplitude and phase with which
-each frequency $k$ is present in $f$:
+sine and cosine waves of different frequencies~\cite{fourier1822}. This idea led to the Fourier transform, which takes a function $f(x)$ as input and returns a function $\hat{f}(k)$ that gives the amplitude and phase with which each frequency $k$ is present in $f$, as defined in Equation~\eqref{eq:ft}.
 \begin{equation}
-    \hat{f}(k) = \int_{-\infty}^{\infty} f(x)\, e^{-2\pi i k x}\, \mathrm{d}x.
+    \hat{f}(k) = \int_{-\infty}^{\infty} f(x)\, e^{-2\pi i k x}\, \mathrm{d}x
     \label{eq:ft}
 \end{equation}
 The transform is defined for a continuous function, which must be known at
@@ -32,11 +29,9 @@ every point $x$.
 \label{sec:dft}
 
 Most signals that are analysed in practice are produced by an unknown function
-and are available only as samples. The frequency content of $N$ equally spaced
-samples $c_0, \dots, c_{N-1}$ is given by the Discrete Fourier Transform (DFT),
-which measures how well each frequency of interest matches the samples:
+and are available only as samples. The frequency content of $N$ equally spaced samples $c_0, \dots, c_{N-1}$ is given by the Discrete Fourier Transform (DFT), which measures how well each frequency of interest matches the samples, as defined in Equation~\eqref{eq:dft}.
 \begin{equation}
-    f_k = \sum_{j=0}^{N-1} c_j\, e^{-2\pi i\, jk/N}, \qquad k = 0, \dots, N-1.
+    f_k = \sum_{j=0}^{N-1} c_j\, e^{-2\pi i\, jk/N}, \qquad k = 0, \dots, N-1
     \label{eq:dft}
 \end{equation}
 
@@ -69,26 +64,26 @@ radar~\cite{andersson2012}. In these cases the sum of
 Equation~\eqref{eq:dft} can still be evaluated at arbitrary points $x_j$,
 which gives the nonuniform DFT (NUDFT), but the FFT can no longer be used to
 reduce its cost. Write $M$ for the number of nonuniform points and $N$ for the
-number of uniform modes. Three types of transform are distinguished,
-according to which side is nonuniform:
+number of uniform modes, $\mathbf{x}_j \in [-\pi, \pi)^d$ for the nonuniform
+points, $c_j$ for their strengths, $\mathbf{s}_l$ for the nonuniform target
+frequencies, and
+$I_{\mathbf{N}} = \{\mathbf{k} \in \mathbb{Z}^d : -N_i/2 \le k_i < N_i/2\}$
+for the set of uniform modes. Three types of transform are distinguished, according to which side is nonuniform, as defined in Equations~\eqref{eq:type1}--\eqref{eq:type3}.
 \begin{align}
     \text{Type 1 (nonuniform to uniform):}\quad
     & f_{\mathbf{k}} = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
-    && \mathbf{k} \in I_{\mathbf{N}},
+    && \mathbf{k} \in I_{\mathbf{N}}
     \label{eq:type1} \\
     \text{Type 2 (uniform to nonuniform):}\quad
     & c_j = \sum_{\mathbf{k} \in I_{\mathbf{N}}} f_{\mathbf{k}}\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
-    && j = 1, \dots, M,
+    && j = 1, \dots, M
     \label{eq:type2} \\
     \text{Type 3 (nonuniform to nonuniform):}\quad
     & f_l = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{s}_l \cdot \mathbf{x}_j},
-    && l = 1, \dots, N,
+    && l = 1, \dots, N
     \label{eq:type3}
 \end{align}
-where $\mathbf{x}_j \in [-\pi, \pi)^d$ are the nonuniform points, $c_j$ their
-strengths, $\mathbf{s}_l$ nonuniform target frequencies, and
-$I_{\mathbf{N}} = \{\mathbf{k} \in \mathbb{Z}^d : -N_i/2 \le k_i < N_i/2\}$
-the set of uniform modes. Evaluated directly, each of these sums costs
+Evaluated directly, each of these sums costs
 $\mathcal{O}(MN)$.
 
 The nonuniform fast Fourier transform (NUFFT) computes an approximation of
@@ -259,14 +254,12 @@ grid. It has two components.
 
 The first is \emph{truncation}. Each point adds its strength to the nearby
 grid cells with a weight that decreases with distance, and the function that
-relates distance to weight is the kernel. FINUFFT uses the \enquote{exponential
-of semicircle} (ES) kernel~\cite{barnett2019},
+relates distance to weight is the kernel. FINUFFT uses the \enquote{exponential of semicircle} (ES) kernel~\cite{barnett2019} of Equation~\eqref{eq:es_kernel}, rescaled so that $|z| \le 1$ covers $w$ grid cells, with the shape parameter $\beta$ chosen from $w$ and $\sigma$.
 \begin{equation}
-    \varphi(z) = e^{\beta\left(\sqrt{1 - z^2} - 1\right)}, \qquad |z| \le 1,
+    \varphi(z) = e^{\beta\left(\sqrt{1 - z^2} - 1\right)}, \qquad |z| \le 1
     \label{eq:es_kernel}
 \end{equation}
-rescaled so that $|z| \le 1$ covers $w$ grid cells, with the shape parameter
-$\beta$ chosen from $w$ and $\sigma$. Beyond some distance the weight is so
+Beyond some distance the weight is so
 small that the contribution is skipped, and the error caused by skipping these
 distant cells is the truncation error.
 
@@ -275,10 +268,9 @@ $k + n$ takes exactly the same values as a wave of frequency $k$, so the two
 cannot be distinguished, and the high-frequency content of the spread points
 is added to the coefficient of mode $k$. The kernel damps this content, and
 the upsampling moves the nearest such frequencies, $k \pm n$ with
-$n \approx \sigma N$, further from the kept modes. For the ES kernel the
-combined error decays as~\cite{barnett2021aliasing}
+$n \approx \sigma N$, further from the kept modes. For the ES kernel the combined error decays as given in Equation~\eqref{eq:es_error}~\cite{barnett2021aliasing}.
 \begin{equation}
-    \varepsilon \approx e^{-\pi w \sqrt{1 - 1/\sigma}}.
+    \varepsilon \approx e^{-\pi w \sqrt{1 - 1/\sigma}}
     \label{eq:es_error}
 \end{equation}
 Lowering the upsampling factor therefore increases the aliasing error, because
@@ -357,12 +349,12 @@ Explaining why a configuration is fast requires seeing where the time goes, and 
 
 Counters alone show how many events occurred, not why a parallel program falls short of its ideal speed-up. Eyerman et al.~\cite{eyerman2012} split that shortfall into one component per cause. The causes include synchronisation, interference between threads in the shared cache and in memory, and imbalance in the work given to each thread. Several of these leave distinguishable traces in \texttt{perf}. Time lost to synchronisation appears as cycles inside the routine that takes the lock or performs the atomic update. Interference appears in the miss counters of the cache level concerned, which can be compared between runs on one thread and on many. Imbalance appears in neither. Instead, it shows as a difference between wall time and cycle count, because a thread that has run out of work retires no cycles while the phase continues.
 
-Whether a step is limited by computation or by data movement is described by the Roofline model of Williams et al.~\cite{williams2009roofline}. The model characterises a kernel by its arithmetic intensity $I$, the number of floating-point operations it performs per byte it moves, and bounds its attainable performance by
+Whether a step is limited by computation or by data movement is described by the Roofline model of Williams et al.~\cite{williams2009roofline}. The model characterises a kernel by its arithmetic intensity $I$, the number of floating-point operations it performs per byte it moves, and bounds its attainable performance by the peak floating-point rate $P_{\text{peak}}$ of the processor and the bandwidth $B$ of the memory the data comes from, as given in Equation~\eqref{eq:roofline}.
 \begin{equation}
-    P \le \min\left(P_{\text{peak}},\; I \cdot B\right),
+    P \le \min\left(P_{\text{peak}},\; I \cdot B\right)
     \label{eq:roofline}
 \end{equation}
-where $P_{\text{peak}}$ is the peak floating-point rate of the processor and $B$ the bandwidth of the memory the data comes from. At low intensity a kernel is memory-bound and its speed is set by bandwidth. At high intensity it is compute-bound. Each level of the cache hierarchy has its own bandwidth, so a kernel whose working set spills from one level to the next becomes slower without its arithmetic changing. The steps of spreading (Section~\ref{sec:spreading_stage}) sit on different sides of this bound. The adding step does little arithmetic per cell written, so it is memory-bound. Spreading evaluates the kernel $w^d$ times per point, so it is compute-bound as long as the region it writes stays in cache.
+At low intensity a kernel is memory-bound and its speed is set by bandwidth. At high intensity it is compute-bound. Each level of the cache hierarchy has its own bandwidth, so a kernel whose working set spills from one level to the next becomes slower without its arithmetic changing. The steps of spreading (Section~\ref{sec:spreading_stage}) sit on different sides of this bound. The adding step does little arithmetic per cell written, so it is memory-bound. Spreading evaluates the kernel $w^d$ times per point, so it is compute-bound as long as the region it writes stays in cache.
 
 \section{Limitations of Existing Work}
 \label{sec:related_gap}
