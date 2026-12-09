@@ -2,6 +2,11 @@
 \chapter{Model Evaluation}
 \label{ch:parameter_tuning}
 
+\begin{flushright}
+\emph{All models are wrong, but some are useful.}\\
+--- George E. P. Box~\cite{box1979}
+\end{flushright}
+
 This chapter tests the models of Chapter~\ref{ch:sigma_selection} against measurement, to establish how far each can be trusted when it is used to choose a configuration. A model is useful for selection if it ranks configurations in the same order as their measured cost, even where its absolute values are off, so each comparison asks both whether the predicted values agree with measurement and whether the predicted optimum lies where the measured one does.
 
 The chapter follows the order of the models. It first validates the two costs of the upsampling factor. It then compares the predicted subgrid size, memory traffic and cache limit of the bins with measurement. Finally, it evaluates the selection algorithm built on these models against the library defaults on a set of test transforms that differ from the reference transform the models were developed on.
@@ -12,10 +17,11 @@ The cost model of the upsampling factor consists of two parts that move in oppos
 
 \subsection{Validating the Spreading Cost Model}
 \label{sec:validate_spreading}
-Spreading cost model of Section~\ref{spcost} provides number of SIMD operations kernel executes during spreading. This section goal is to experimentaly evaluate this estimate. We sweep over all upsampling factors in proposed transforms and measure latency. Figure 5.1 shows results for 3 transforms with different dimensions each of them show latency measurements in ms(give full deff) and modelled computational complexity prediction. Most of FINUFFT applications require maximum througput rather than latency. But, in case of spreading points are processed inedependantly on the multprocessor it means throughput is directly proportional to the latency and case is embarasinglhy parallel. 
-Computational complexity model provides an esitamte of number of FLOPS. However, multipliying that value by FLOPS/Second testing CPU can provide (ref cpu spec in other chapter), because spreading kernel has other constant overheads when spreading a point. These overheads remain constant regardless of upsampling factor. This overhead happens due to loading and storing grid points for each spreading operation, so each flop 8 half or 4 full precision numbers. First thing that determines load overhead is the demand from other threads so at more threaded transforms it becomes more significant. Also, (ref memory traffic in spreading stage) explains how dependant on subgird size in may or may not spill into memory or stay in cache, that also affects overhead of loads. Besides that number of loads varies with kernel size, but each point has square region of spreading around it. It means multidimensional transforms contain n sequential chunks on n points, so each line is loaded in bursts and strided prefetcher can preload points over stride on next dimension. 
+The spreading cost model of Section~\ref{spcost} gives the number of SIMD operations the kernel executes during spreading. This section evaluates that estimate experimentally. The spreading time was measured on a single thread over the whole range of upsampling factors, from $\sigma = 1.25$ to $2$ in steps of $0.05$, with $M = 10^7$ points in every transform. The sweep covered one- and two-dimensional transforms, each in single precision at $\varepsilon = 10^{-2}$ to $10^{-5}$ and in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$, and three-dimensional transforms in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$, $20$ configurations in total, all shown in Figure~\ref{fig:sigma_sweep_all} in Appendix~\ref{app:maxsp_sweeps}. The tolerance is varied because it enters the formula for the kernel width directly (Equation~\eqref{eq:kernel_width}), and the precision because it changes how many numbers fit in one SIMD register, and with it the rounding in Equation~\eqref{eq:simd_cost}. Most applications of FINUFFT need throughput rather than the time of a single transform. In spreading, however, the subproblems are processed independently by the threads, so the computation is embarrassingly parallel and the throughput on many threads follows the time on one, as long as the subgrids stay in cache. Where they do not, the time follows the memory traffic instead, which Section~\ref{sec:eval_traffic} evaluates.
 
-So constant overhead does not allow to directly compare FLOPS with measured time on Figure 5.1 you can see a scale for latency on the left and model prediction of computational complexity on the right. We can confirm that shapes of the graph match visually and model correctly predicts all performance jumps. For example of figure 5.1 a we can see that model predicts 2e8 flops and at upspamling factor it drops to 1.6e8 flops. It happens, because with upsampling factor above 1.4 points instead of 5 AVX instructtions 4 instructtions are enough to spread the point. At other value complexity stays flat in 1d. In 2d and 3d we can see these areas are not that flat and performance changes slightly in them becacuse simd vectorization works only along one dimension. To get average result(explain average)
+The model counts operations, so multiplying it by the floating-point rate of the processor (Table~\ref{tab:platform}) does not give the measured time. Every counted operation is a fused multiply--add that comes with one vector load and one vector store of the subgrid, and each point carries a further cost that the model does not count: the evaluation of its kernel values, the index arithmetic and the reading of the point itself. This overhead does not depend on the upsampling factor. The time therefore follows the predicted cost only up to a scale and an offset, so Figure~\ref{fig:sigma_sweep_1e6} shows the measured time on the left axis and the modelled cost on the right axis, and the comparison is about their shapes.
+
+Figure~\ref{fig:sigma_sweep_1e6} shows this comparison for one, two and three dimensions. In all three, the spreading time does not change continuously with $\sigma$: it stays on a plateau and then drops sharply, and the model predicts every one of these drops. In one dimension (Figure~\ref{fig:sigma_sweep_1e6_1d}) the modelled cost falls from $2 \times 10^8$ to $1.6 \times 10^8$ operations between $\sigma = 1.4$ and $1.45$, because above $\sigma = 1.4$ four AVX2 instructions per point are enough to spread a point instead of five. Elsewhere the cost stays flat in one dimension, since a narrower kernel does not save a whole SIMD instruction. In two and three dimensions (Figures~\ref{fig:sigma_sweep_1e6_2d} and~\ref{fig:sigma_sweep_1e6_3d}) the plateaus are less flat and the curves fall in more and smaller steps, because vectorisation works only along one dimension: the factor $w^{d-1}$ in Equation~\eqref{eq:simd_cost} is not rounded to the SIMD width, so every narrowing of the kernel lowers the cost.
 
 For each configuration, the agreement is measured by the Pearson correlation of Equation~\eqref{eq:pearson} between the predicted costs $c_i$ and the measured times $t_i$ at the $n = 16$ values of $\sigma$.
 \begin{equation}
@@ -28,16 +34,9 @@ It is $1$ when the measured time is an exact linear function of the predicted co
     \bar r = \tanh\Bigl(\frac{1}{K} \sum_{k=1}^{K} z_k\Bigr)
     \label{eq:fisher_z}
 \end{equation}
-A plain mean of $r$ is ill-suited to this, because $r$ is bounded by $1$ and its scale is compressed near that bound: an improvement from $0.90$ to $0.99$ reduces the unexplained variance tenfold, while one from $0.40$ to $0.49$ hardly changes it, yet both count the same in a plain mean. The transformed value $z$ is approximately normally distributed with a variance of $1/(n-3)$ that does not depend on $r$, so averaging $z$ weighs every configuration alike. A single poor configuration therefore does not dominate the average.
+A plain mean of $r$ is ill-suited to this, because $r$ is bounded by $1$ and its scale is compressed near that bound: an improvement from $0.90$ to $0.99$ reduces the unexplained variance tenfold, while one from $0.40$ to $0.49$ hardly changes it, yet both count the same in a plain mean. The transformed value $z$ is approximately normally distributed with a variance of $1/(n-3)$ that does not depend on $r$, so averaging $z$ weighs every configuration alike. A single poor configuration therefore does not dominate the average. Over all configurations, the Fisher-$z$ mean correlation between the predicted cost and the measured spreading time is $\bar r = 0.989$.
 
-Four configurations have a low correlation or cannot be assessed by correlation at all. In one-dimensional single precision at $\varepsilon = 10^{-2}$, $10^{-4}$ and $10^{-5}$ (Figures~\ref{fig:sigma_sweep_all_1d_single_1e-02}, \ref{fig:sigma_sweep_all_1d_single_1e-04} and~\ref{fig:sigma_sweep_all_1d_single_1e-05}), the kernel width does not change with $\sigma$, so the model predicts the same cost for every upsampling factor and $r$ is undefined; in two-dimensional single precision at $\varepsilon = 10^{-2}$ (Figure~\ref{fig:sigma_sweep_all_2d_single_1e-02}), the correlation is only $r = 0.47$. These cases may look like wrong predictions, but in three of them the measured time varies by at most $2.2\%$ over the whole range of $\sigma$, so their deviations from the model are mostly noise. 
-To evaluate how computational complexity prediction matches measured latency we used correlation metrics it allowed to compare predictions ignoring constant overhead. 
-
-
-
-To validate the spreading cost model of Section~\ref{spcost}, the spreading time was measured over the whole range of upsampling factors and compared with the predicted cost. Figure~\ref{fig:sigma_sweep_1e6} shows this comparison for one, two and three dimensions. In all three, the spreading time does not change continuously with $\sigma$: it stays on a plateau and then drops sharply, as in one dimension between $\sigma = 1.4$ and $1.45$ (Figure~\ref{fig:sigma_sweep_1e6_1d}). Spreading is vectorised, so each sharp drop marks a value of $\sigma$ at which the kernel becomes narrow enough to need one SIMD operation fewer per point. In two and three dimensions (Figures~\ref{fig:sigma_sweep_1e6_2d} and~\ref{fig:sigma_sweep_1e6_3d}) the curves fall in more and smaller steps, because the factor $w^{d-1}$ in Equation~\eqref{eq:simd_cost} is not rounded to the SIMD width, so every narrowing of the kernel lowers the cost.
-
-The agreement between model and measurement was quantified over a wider set of transforms. The sweep covered one- and two-dimensional transforms, each in single precision at $\varepsilon = 10^{-2}$ to $10^{-5}$ and in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$, and three-dimensional transforms in double precision at $\varepsilon = 10^{-3}$ to $10^{-10}$. Every transform spread $M = 10^7$ points, and $\sigma$ was varied from $1.25$ to $2$ in steps of $0.05$. Figure~\ref{fig:sigma_sweep_all} in Appendix~\ref{app:maxsp_sweeps} shows all $20$ configurations.  Over the all  the Fisher-$z$ mean correlation between the predicted cost and the measured spreading time is $\bar r = 0.989$. 
+Four configurations have a low correlation or cannot be assessed by correlation at all. In one-dimensional single precision at $\varepsilon = 10^{-2}$, $10^{-4}$ and $10^{-5}$ (Figures~\ref{fig:sigma_sweep_all_1d_single_1e-02}, \ref{fig:sigma_sweep_all_1d_single_1e-04} and~\ref{fig:sigma_sweep_all_1d_single_1e-05}), the kernel width does not change with $\sigma$, so the model predicts the same cost for every upsampling factor and $r$ is undefined; in two-dimensional single precision at $\varepsilon = 10^{-2}$ (Figure~\ref{fig:sigma_sweep_all_2d_single_1e-02}), the correlation is only $r = 0.47$. These cases may look like wrong predictions, but in three of them the measured time varies by at most $2.2\%$ over the whole range of $\sigma$, so their deviations from the model are mostly noise.
 
   
 \begin{figure}[ht]
@@ -69,52 +68,56 @@ The agreement between model and measurement was quantified over a wider set of t
 \subsection{Validating the FFT Cost Model}
 \label{sec:validate_fft}
 
-Figure~\ref{fig:ducc_fft_scaling} compares the throughput of the FFT implemented by the DUCC library with its asymptotic complexity $\mathcal{O}(\tilde{N} \log \tilde{N})$, which implies that the throughput should decrease as $1/\log_2 \tilde{N}$ as the transform grows.
+The FFT cost model of Section~\ref{sec:fft_cost} estimates the cost of the FFT as $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations on the fine grid. This section evaluates that estimate experimentally. FFTs of the DUCC library were measured in one, two and three dimensions, in single and double precision, on one thread and on all $40$ hardware threads. The grid sizes were chosen so that the total number of cells $\tilde{N}$ follows the same sequence in every dimension, from about $10^2$ to $8 \times 10^7$ cells within a memory budget of $1$\,GiB, so that the dimensions are compared at the same total size. Each point is the mean of eight repetitions. The dimension is varied because it changes the number and stride of the passes the FFT makes over the array, and the precision because it changes the number of bytes per cell, and with it the size at which the array no longer fits in the L3 cache.
 
-The most important finding is that the transform follows this asymptotic guide at large sizes. Both the single-threaded and the multithreaded transforms follow the trend once the transform is large enough. For the multithreaded transforms this can be seen in Figures~\ref{fig:ducc_fft_1d_double} and~\ref{fig:ducc_fft_3d_double}, where the throughput settles onto the trend from about $2.8$ million cells in one dimension and $7$ million cells in three.
+Figure~\ref{fig:ducc_fft_scaling} compares the throughput of the FFT implemented by the DUCC library with its asymptotic complexity $\mathcal{O}(\tilde{N} \log \tilde{N})$, which implies that the throughput should decrease as $1/\log_2 \tilde{N}$ as the transform grows. The model gives operations, not seconds, so the figure shows the throughput, the number of cells transformed per second, together with a reference curve $C/\log_2 \tilde{N}$. The constant $C$ is the largest value of the throughput multiplied by $\log_2 \tilde{N}$ on the single-threaded curve, so the reference is an upper bound that no single-threaded measurement exceeds. A vertical line marks the size at which the array of $\tilde{N}$ complex values reaches the $50$\,MiB L3 cache.
 
-However, the measured throughput deviates from the model in two ways. First, for transforms below a thousand points the throughput increases with the number of points in all configurations. At such small sizes the transform itself is very fast, so most of the time is spent on benchmarking overhead, which is paid less often per point as the transform grows. Second, the throughput of the multithreaded transforms grows linearly with the number of points as long as the transform fits in the L3 cache. This trend stops once the transform reaches the size of L3 and its data starts spilling into main memory.
+The most important finding is that the transform follows this asymptotic guide at large sizes. Both the single-threaded and the multithreaded transforms follow the trend once the transform is large enough. For the multithreaded transforms this can be seen in Figures~\ref{fig:ducc_fft_1d_double} and~\ref{fig:ducc_fft_3d_double}, where the throughput settles onto the trend from about $2.8$ million cells in one dimension and $7$ million cells in three. The two-dimensional and the single-precision panels show the same behaviour. In single precision the multithreaded throughput is higher, because each cell takes half the bytes, and in two and three dimensions it keeps rising up to larger transforms.
+
+The measured throughput deviates from the model in two ways. First, for transforms below a thousand points the throughput increases with the number of points in all configurations. At such small sizes the transform itself is very fast, so most of the time is spent on benchmarking overhead, which is paid less often per point as the transform grows. Second, the throughput of the multithreaded transforms grows linearly with the number of points as long as the transform fits in the L3 cache. This trend stops once the transform reaches the size of L3 and its data starts spilling into main memory.
 
 The reason is that the FFT is limited by memory bandwidth rather than by arithmetic. DUCC implements the FFT with the mixed-radix Cooley--Tukey algorithm inherited from FFTPACK (Section~\ref{sec:related_ducc}), which makes $\mathcal{O}(\log \tilde{N})$ passes over the array. Each pass performs only a few arithmetic operations per element, whether the transform runs on one thread or many, so its speed is set by how fast the array can be read and written. As long as the whole array fits in the L3 cache, the successive passes are served without loads from main memory, and adding threads adds bandwidth. Once the array spills into main memory, every pass is bound by the bandwidth of DRAM, which the threads share, and the multithreaded throughput falls back onto the $1/\log_2 \tilde{N}$ trend.
 
+For the choice of $\sigma$, these results mean the following. Raising $\sigma$ from $1.25$ to $2$ enlarges the fine grid by a factor of $1.6$ in one dimension, $2.56$ in two and $4.1$ in three, and the model expects the cost of the FFT to grow slightly faster, by the additional factor in $\log_2 \tilde{N}$. On one thread the FFT follows this estimate at all sizes above $10^3$ cells. On all threads it follows it only once the grid exceeds the L3 cache; below that size, a larger grid costs less additional time than the model predicts.
+
 \begin{figure}[ht]
     \centering
-    \begin{subfigure}[b]{0.49\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_1d_double.pdf}
         \caption{1D, double.}
         \label{fig:ducc_fft_1d_double}
     \end{subfigure}
-    \hfill
-    \begin{subfigure}[b]{0.49\textwidth}
+    \hspace{0.04\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_1d_single.pdf}
         \caption{1D, single.}
         \label{fig:ducc_fft_1d_single}
     \end{subfigure}
 
-    \begin{subfigure}[b]{0.49\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_2d_double.pdf}
         \caption{2D, double.}
         \label{fig:ducc_fft_2d_double}
     \end{subfigure}
-    \hfill
-    \begin{subfigure}[b]{0.49\textwidth}
+    \hspace{0.04\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_2d_single.pdf}
         \caption{2D, single.}
         \label{fig:ducc_fft_2d_single}
     \end{subfigure}
 
-    \begin{subfigure}[b]{0.49\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_3d_double.pdf}
         \caption{3D, double.}
         \label{fig:ducc_fft_3d_double}
     \end{subfigure}
-    \hfill
-    \begin{subfigure}[b]{0.49\textwidth}
+    \hspace{0.04\textwidth}
+    \begin{subfigure}[b]{0.42\textwidth}
         \centering
         \includegraphics[width=\textwidth]{figures/fft_cost/ducc_fft_3d_single.pdf}
         \caption{3D, single.}
@@ -239,7 +242,7 @@ Across all three thread counts, the model underestimates how fast the spreading 
 \section{Bin Dimensions}
 \label{sec:eval_bins}
 
-The bin dimensions have many nonlinear effects on the performance of spreading and sorting. This section evaluates the upper bound on the bin size of Section~\ref{sec:bin_limits}, which keeps the padded bin of Equation~\eqref{eq:padded_bin} within $0.9$ of L1d. Figure~\ref{fig:spread_l2} shows that the spreading cycles mostly follow the L2 miss rate. Sizing the bins to L2 already adds some misses, while keeping them within L1d leaves the spreading time at its minimum.
+The bin dimensions have many nonlinear effects on the performance of spreading and sorting. This section evaluates the upper bound on the bin size of Section~\ref{sec:bin_limits}, which keeps the padded bin of Equation~\eqref{eq:padded_bin} within $0.9$ of L1d. Figure~\ref{fig:spread_l2} shows that the spreading cycles respond to two thresholds. Once the padded bin outgrows L1d, at $96 \times 24$, the L1d miss rate jumps from $6\%$ to $26\%$, but the cycles rise by only $5\%$, because L2 still serves the misses. Once it also outgrows L2, at $256 \times 64$, the L2 miss rate doubles and so do the cycles. Sizing the bins to L2 already adds some misses, while keeping them within L1d leaves the spreading time at its minimum.
 
 
 \begin{figure}[ht]

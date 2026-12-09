@@ -72,13 +72,14 @@ def main():
     dims = sorted({r["dim"] for r in rows})
     precs = sorted({r["prec"] for r in rows})  # 'd' before 'f'
     nthreads_vals = sorted({r["nthreads"] for r in rows})
-    colors = plt.cm.viridis([i / max(1, len(nthreads_vals) - 1)
-                             for i in range(len(nthreads_vals))])
-    color_of = dict(zip(nthreads_vals, colors))
+    # Dark blue for one thread, dark orange for all threads: both stay
+    # readable on white and in greyscale (viridis' yellow end did not).
+    palette = ["#1f4e9c", "#d95f02", "#2a9d3c", "#7b3294"]
+    color_of = {n: palette[k % len(palette)] for k, n in enumerate(nthreads_vals)}
 
     for i, dim in enumerate(dims):
         for j, prec in enumerate(precs):
-            fig, ax = plt.subplots(figsize=(6.0, 3.9))
+            fig, ax = plt.subplots(figsize=(5.2, 3.2))
             subset = [r for r in rows if r["dim"] == dim and r["prec"] == prec]
             by_threads = defaultdict(list)
             for r in subset:
@@ -91,7 +92,7 @@ def main():
                 xs = [r["N"] for r in pts]
                 # Throughput in Mpoint/s: N^dim points over the cpu time.
                 ys = [(r["N"] ** dim) * 1e3 / r["cpu_time_ns"] for r in pts]
-                ax.plot(xs, ys, marker="o", label=("all thr" if nthreads == max(nthreads_vals) else f"{nthreads} thr"),
+                ax.plot(xs, ys, marker="o", label=f"{nthreads} thr",
                         color=color_of[nthreads])
 
             ns = sorted({r["N"] for r in subset})
@@ -125,7 +126,10 @@ def main():
                             rotation=90, va="top", ha="right", color="grey", fontsize=8)
 
             ax.set_xlabel(r"$\sigma N$ (per-axis size of the fine grid)")
-            ax.set_ylabel("throughput (Mpoint/s)")
+            # Label only the left column (double); the right column (single)
+            # shares the meaning, so its label is left off.
+            if prec == "d":
+                ax.set_ylabel("throughput (Mpoint/s)")
             ax.grid(True, which="both", linestyle=":", linewidth=0.5)
             # One legend for the whole figure: every panel draws the same
             # series, so repeating it five more times only eats plot area.
@@ -133,7 +137,9 @@ def main():
                 ax.legend(fontsize=8, loc="lower left", framealpha=0.9)
 
             # One file per panel; LaTeX places them as subfigures (a)-(f).
-            fig.tight_layout()
+            # Fixed margins so both columns get the same axes box whether or
+            # not they carry a y label.
+            fig.subplots_adjust(left=0.13, right=0.98, bottom=0.16, top=0.97)
             stem = f"ducc_fft_{dim}d_{'single' if prec == 'f' else 'double'}"
             fig.savefig(HERE / f"{stem}.pdf")
             fig.savefig(HERE / f"{stem}.png", dpi=200)

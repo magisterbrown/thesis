@@ -29,6 +29,7 @@ The theoretical spreading cost is therefore proportional to $M w^d$. In practice
 Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
 
 \subsection{FFT Cost Model}
+\label{sec:fft_cost}
 
 The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next235}(\sigma N)^d$, where $\mathrm{next235}(x)$ denotes the smallest integer $\geq x$ whose only prime factors are $2$, $3$, and $5$. Rounding up to such a highly composite number ensures the FFT can be decomposed into small radix-2, -3, and -5 butterflies, which most FFT libraries handle efficiently. The FFT of the grid therefore costs an estimated $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations. The precise number depends on the FFT backend and on the cache hierarchy, so the estimate should be treated as a first-order asymptotic guide.
 
