@@ -17,12 +17,12 @@ The cost model of the upsampling factor consists of two parts that move in oppos
 
 \subsection{Spreading overheads}
 
-The spreading performs the eight steps listed below. Table~\ref{tab:spread_steps} gives the arithmetic and memory operations of each step, every entry in the form \emph{number of operations}: \emph{operation type}. A few operations run a fixed number of times, but the number of most depends on the properties of the transform and is expressed by the variables of the table. To model the upsampling factor, these variables are split into those that depend on it and those that do not. Of the latter, $d$ is the number of dimensions of the transform and $W$ the width of a SIMD register in floating-point values, so the steps gather points, load point and compute indices add a constant overhead. The variables that depend on the upsampling factor are highlighted in red: the kernel width \textcolor{red}{$w$} that follows from Equation~\eqref{eq:kernel_width}, the number \textcolor{red}{$N_C$} of coefficients of the Horner polynomial that approximates the kernel, which is determined dynamically by fitting polynomial of degree 19 and then truncating from the highest degree down, and the number of \textcolor{red}{cells} in the subgrid that is estimated for different dimensions with Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} where $w$ determines extra padding added around subproblem grids.
+The spreading performs the eight steps listed below. They refine the four steps of Section~\ref{sec:spreading_stage}: gathering is step 1, clearing is step 3, spreading kernel evaluation covers steps 2 and 4 to 7, and adding is step 8. Table~\ref{tab:spread_steps} gives the arithmetic and memory operations of each step, every entry in the form \emph{number of operations}: \emph{operation type}. A few operations run a fixed number of times, but the number of most depends on the properties of the transform and is expressed by the variables of the table. To model the upsampling factor, these variables are split into those that depend on it and those that do not. Of the latter, $d$ is the number of dimensions of the transform and $W$ the width of a SIMD register in floating-point values, so the steps gather points, load point and compute indices add a constant overhead. The variables that depend on the upsampling factor are highlighted in red: the kernel width \textcolor{red}{$w$} that follows from Equation~\eqref{eq:kernel_width}, the number \textcolor{red}{$N_C$} of coefficients of the Horner polynomial that approximates the kernel, which is determined dynamically by fitting polynomial of degree 19 and then truncating from the highest degree down, and the number of \textcolor{red}{cells} in the subgrid that is estimated for different dimensions with Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} where $w$ determines extra padding added around subproblem grids.
 
 \begin{enumerate}
     \item \textbf{Gather points.} Copy the coordinates and strength of each point, in the order of the sort permutation, into contiguous arrays and rescale the coordinates to the fine grid;
     \item \textbf{Load point.} Load the coordinates and strength of the point;
-    \item \textbf{Bound and zero subgrid.} Compute the bounds of the subgrid from all points of the subproblem and set the subgrid to zero;
+    \item \textbf{Bound and clear subgrid.} Compute the bounds of the subgrid from all points of the subproblem and set the subgrid to zero;
     \item \textbf{Compute indices.} Compute the indices of the grid cells around the point. The size of this area depends on the upsampling factor;
     \item \textbf{Evaluate polynomial.} Evaluate the Horner polynomial to obtain the kernel weights;
     \item \textbf{Scale weights.} Multiply the weights of the first dimension by the strength of the point;
@@ -64,7 +64,7 @@ The aim is a simple model of the cost of spreading that can guide the choice of 
         \midrule
         1. Gather points & $d$: FMA; $d$: floor; $d$: sub; $d$: mul & $d+3$: load; $d+2$: store \\
         2. Load point & $1$: shuffle & $d+2$: load \\
-        3. Bound and zero subgrid & $2d/W$: min/max & $d/W$: load; $2\,\scells/W$: store per subproblem \\
+        3. Bound and clear subgrid & $2d/W$: min/max & $d/W$: load; $2\,\scells/W$: store per subproblem \\
         4. Compute indices & $d$: sub; $d$: ceil; $d$: convert; $d$: sub & --- \\
         5. Evaluate polynomial & $d(\sNC-1)$: FMA; $d$: fnma; $d$: mul; $d$: shuffle & $d\,\sNC$: load; $2d$: store \\
         6. Scale weights & $\sV$: shuffle; $\sV$: mul & $\sV/2$: load \\

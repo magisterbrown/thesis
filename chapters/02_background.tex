@@ -145,8 +145,8 @@ the extra work of a type~3 is done here.
 Throughout this thesis, \texttt{makeplan}, \texttt{setpts} and \texttt{execute}
 are called \emph{calls}; the sort, spreading, FFT and deconvolution they
 perform are \emph{stages}; and the parts of a stage, such as the gathering,
-spreading kernel evaluation and adding of a subproblem within the spreading
-stage, are \emph{steps}.
+clearing, spreading kernel evaluation and adding of a subproblem within the
+spreading stage, are \emph{steps}.
 
 \subsection{The Spreading Stage}
 \label{sec:spreading_stage}
@@ -154,8 +154,9 @@ stage, are \emph{steps}.
 At this stage sorted points are divided into
 subproblems, and each thread processes one subproblem at a time into a private
 buffer called a subgrid. This prevents threads from contending for the shared
-output grid. Processing a subproblem has three steps. \emph{Gathering} copies
+output grid. Processing a subproblem has four steps. \emph{Gathering} copies
 the subproblem's coordinates and strengths into contiguous scratch space.
+\emph{Clearing} sets the subgrid to zero.
 \emph{Spreading kernel evaluation} computes the kernel values around each point
 and accumulates the result into the subgrid. Figure~\ref{fig:spreading_point} shows this for one point in
 two dimensions: the kernel is evaluated at the $w$ nearest cells along each
@@ -163,7 +164,7 @@ axis, and each of the $w^2$ cells of the block receives the product of the two
 values, multiplied by the strength of the point. \emph{Adding} accumulates the finished subgrid into
 the shared grid, wrapping at the periodic boundary. Interpolation, the type~2
 direction, has no adding step, since it reads from the grid rather than
-writing to it. Chapter~\ref{ch:sigma_selection} shows that the three steps
+writing to it. Chapter~\ref{ch:sigma_selection} shows that the four steps
 respond to the spreader's parameters in different, often opposing, directions.
 
 \begin{figure}[ht]
@@ -378,7 +379,7 @@ The arithmetic intensity of a step determines whether it is compute-bound or mem
 \end{equation}
 This bound splits all workloads into two regions, shown in Figure~\ref{fig:roofline}. Below an intensity of $P_{\text{peak}}/B$ a workload is memory-bound, and its performance is limited by bandwidth. Above it the workload is compute-bound, and its performance is limited by the peak floating-point rate. Each level of the cache hierarchy has its own bandwidth, so a step whose working set spills from one level to the next can become slower without its arithmetic changing.
 
-The steps of spreading (Section~\ref{sec:spreading_stage}) fall into different regions. The adding step does little arithmetic per cell written, so it is memory-bound. The spreading kernel evaluation updates $w^d$ cells per point, so it is compute-bound as long as the subgrid it writes to stays in cache.
+For example, the steps of spreading (Section~\ref{sec:spreading_stage}) fall into different regions. The gathering step mostly copies data and does little arithmetic per point, and the adding step does little per cell written, so both are memory-bound. The clearing step does no arithmetic at all, so its speed depends only on the bandwidth of the cache level that holds the subgrid. The spreading kernel evaluation updates $w^d$ cells per point, so it is compute-bound as long as the subgrid it writes to stays in cache. Table~\ref{tab:spread_steps} gives an analytical estimate of the arithmetic and memory operations of each step.
 
 \section{Limitations of Existing Work}
 \label{sec:related_gap}
