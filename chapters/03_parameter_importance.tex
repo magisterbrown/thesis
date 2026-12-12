@@ -1,23 +1,27 @@
 \chapter{Parameter Analysis \& Reduction}
 \label{ch:parameter_importance}
 
-This chapter reduces the set of FINUFFT's configuration parameters to those worth modelling, and so answers the first research question. A parameter is removed when its best setting is obvious, the same for every transform of realistic size, or when it does not influence performance enough to matter. To decide which parameters fall into either group, the chapter first describes the experimental setup shared by all measurements in this thesis, then establishes where a transform spends its time and which calls each parameter acts on, then ranks the parameters by their effect on the run time with a joint search over all of them, and finally determines what limits the spreading stage when all cores are in use. 
+This chapter provides analysis of FINUFFT's configuration parameters and then reduces them only to ones worth modelling, to answer the first research question. A parameter is not modeled when its defalut value provieds the best result, or when varying it influences performance insignificantly.
+
+The chapter first describes the target machine used for all experiments in this thesis, then presents function calls that are required to make different transforms and measures their time, then presents some experiments with joint search over all parameter space to determine if better than default parameter combinations provide significant benefits and calculates their statistical importance in this search, and finally determines what limits the spreading stage when all cores are in use. 
 
 \section{Experimental Setup}
 \label{sec:experimental_setup}
 
-This section describes the setup shared by every measurement in this thesis: the machine the transforms ran on, the build of FINUFFT and the tools that drove and timed it, and the reference transform used unless a chapter states otherwise. The machine matters because the best parameters depend on its cache sizes and thread count, and the reference transform is chosen large enough that its working set far exceeds the last-level cache, so that it exposes the memory effects the parameters control.
+This section describes the setup shared by every measurement in this thesis: the target machine, the FINUFFT build, and the benchmarking and timing tools. It also covers the generation of the input data and the values of the configurable constraints on the target output in Fourier space. This configuration ensures that the transform is large enough to be representative of real workloads, whose transforms are far larger than the caches sizes available on CPU.
 
 \subsection{Test Platform}
 \label{sec:platform}
 
-All experiments in this thesis were run on a single machine, a one-socket server with an Intel Xeon E5-2698 v4 processor (Broadwell-EP microarchitecture). Its relevant properties are listed in Table~\ref{tab:platform}. The processor has one NUMA node, so every thread sees the same memory latency and the memory-contention effects discussed in Chapter~\ref{ch:parameter_tuning} are not confounded by remote-memory accesses. Because the two hardware threads of a core share that core's L1 and L2 caches, the per-thread cache share that the analytical models refer to is half of the per-core capacity whenever all $40$ hardware threads are in use.
+All experiments in this thesis were run on a stand-alone machine, a single-socket server with an Intel Xeon E5-2698 v4 processor (Broadwell-EP microarchitecture). Its relevant properties are listed in Table~\ref{tab:platform}. It ran Ubuntu~24.04 with Linux kernel~6.8, and hardware counters were read with \texttt{perf}~6.8. The processor supports a memory bandwidth of $76.8$\,GB/s over its four channels, but only two of them are populated, which limits the machine to at most half of it, $38.4$\,GB/s. The processor has one NUMA node, so every thread sees the same memory latency and the memory-contention effects discussed in Chapter~\ref{ch:parameter_tuning} are not confounded by remote-memory accesses. Because the two hardware threads of a core share that core's L1 and L2 caches, the per-thread cache share that the analytical models refer to is half of the per-core capacity whenever all $40$ hardware threads are in use.
 
 \begin{table}[ht]
     \centering
     \begin{tabular}{|l|l|}
         \hline
         \textbf{Property} & \textbf{Value} \\
+        \hline
+        \multicolumn{2}{|l|}{\textbf{CPU}} \\
         \hline
         Processor & Intel Xeon E5-2698 v4 (Broadwell-EP) \\
         Sockets / NUMA nodes & 1 / 1 \\
@@ -28,34 +32,49 @@ All experiments in this thesis were run on a single machine, a one-socket server
         L2 cache & 256\,KiB per core (5\,MiB total) \\
         L3 cache & 50\,MiB, shared by all cores \\
         SIMD & AVX2, FMA \\
+        Maximum memory bandwidth & 76.8\,GB/s over 4 channels \\
+        \hline
+        \multicolumn{2}{|l|}{\textbf{Memory}} \\
+        \hline
+        Main memory & 32\,GB DDR4, 2 of 4 channels populated \\
         \hline
     \end{tabular}
     \caption{Test platform. All measurements in this thesis were taken on this machine.}
     \label{tab:platform}
 \end{table}
 
-Single-threaded runs were pinned to logical CPU~0 with \texttt{taskset}, so that the operating system could not migrate them between cores mid-measurement. Multi-threaded runs set the thread count through \texttt{OMP\_NUM\_THREADS}; runs described as using ``all threads'' used all $40$ hardware threads.
+Single-threaded runs were pinned to logical CPU~0 with \texttt{taskset}, to avoid overhead of operating system migrating threads for load-balancing. Multi-threaded runs set the thread count through \texttt{OMP\_NUM\_THREADS}; runs described as using ``all threads'' used all $40$ hardware threads.
 % TODO: state OMP_PROC_BIND / OMP_PLACES if they were set, and whether turbo was left enabled.
 
-\subsection{Software}
+\subsection{FINUFFT configuration}
 \label{sec:software}
 
 FINUFFT~\cite{finufftsoftware} was built from source in CMake's \texttt{Release} configuration, with DUCC~\cite{ducc} selected as the FFT backend (\texttt{FINUFFT\_USE\_DUCC0=ON}). FFTW is therefore not used anywhere in this thesis: every FFT, and every FFT plan, referred to in the following chapters is DUCC's. The library was modified in two respects. First, the dimensions of the bins used to sort the nonuniform points are compile-time constants in FINUFFT, and were exposed as run-time options so that Chapters~\ref{ch:parameter_importance} and~\ref{ch:parameter_tuning} could vary them. Second, timers were added inside the spreader that record, for each thread, the time spent in each step of a subproblem and the thread's total busy time, since the library's own timers report only the spreading stage as a whole; Chapter~\ref{ch:parameter_tuning} relies on them.
-% TODO: FINUFFT commit hash, compiler and version, OS / kernel version, perf version.
+The code was compiled with GCC~13.3.
+% TODO: FINUFFT commit hash.
 
 Transforms were driven by the test programs that ship with FINUFFT (\texttt{perftest} and \texttt{spreadtestnd}), which time the stages of a transform with the library's own internal timers. Microbenchmarks of the FFT and of the spreading kernel in isolation used Google Benchmark~\cite{googlebenchmark}, and the parameter search of Chapter~\ref{ch:parameter_importance} used Optuna~\cite{optuna2019}, repeated with OpenTuner~\cite{ansel2014opentuner} to check that its result does not depend on the search method.
 
-\subsection{Reference Workload}
+\subsection{Input and output configurations}
 \label{sec:workload}
 
-Measurements used one reference transform, chosen to be large enough that its working set far exceeds the L3 cache:
+The input data was generated randomly, because no data from real applications was available. The nonuniform points of real-world transforms are rarely distributed uniformly; more often, they are clustered in several regions. Uniformly random coordinates still provide a basic case of nonuniform sampling, but they may make the model developed in this thesis less accurate for clustered points.
+
+The data consists of:
 
 \begin{itemize}
-    \item a type~1 transform in two dimensions, in double precision;
-    \item $M = 2^{30}/32 = 33{,}554{,}432$ nonuniform points, so that the point data (two coordinates and one complex strength, $32$ bytes per point) occupies one gibibyte;
-    \item $N_1 = N_2 = 5,793$ Fourier modes, the integer nearest $\sqrt{M}$, which gives a density of $\rho = M/(N_1 N_2) \approx 1$ point per mode;
-    \item requested tolerance $\varepsilon = 10^{-6}$;
-    \item points drawn uniformly at random over the domain.
+    \item $M = 2^{30}/32 = 33{,}554{,}432$ nonuniform points in 2D, in FP64;
+    \item coordinates drawn uniformly at random from $[-\pi, \pi)$ in each dimension;
+    \item complex strengths, with real and imaginary parts drawn uniformly at random from $[-1, 1)$.
+\end{itemize}
+
+The reference transform applied to this data has the following configuration:
+
+\begin{itemize}
+    \item a type~1 transform in 2D, FP64;
+    \item $N_1 = N_2 = 5{,}793$ uniformly spaced Fourier modes per dimension;
+    \item point density $\rho = M/(N_1 N_2) \approx 1$;
+    \item requested tolerance $\varepsilon = 10^{-6}$.
 \end{itemize}
 
 \section{Call-Level Breakdown}
