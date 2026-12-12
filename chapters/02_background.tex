@@ -64,46 +64,51 @@ radar~\cite{andersson2012}. In these cases the sum of
 Equation~\eqref{eq:dft} can still be evaluated at arbitrary points $x_j$,
 which gives the nonuniform DFT (NUDFT), but the FFT can no longer be used to
 reduce its cost. Write $M$ for the number of nonuniform points and $N$ for the
-number of uniform modes, $\mathbf{x}_j \in [-\pi, \pi)^d$ for the nonuniform
+number of Fourier modes, $\mathbf{x}_j \in [-\pi, \pi)^d$ for the nonuniform
 points, $c_j$ for their strengths, $\mathbf{s}_l$ for the nonuniform target
 frequencies, and
 $I_{\mathbf{N}} = \{\mathbf{k} \in \mathbb{Z}^d : -N_i/2 \le k_i < N_i/2\}$
-for the set of uniform modes. Three types of transform are distinguished, according to which side is nonuniform, as defined in Equations~\eqref{eq:type1}--\eqref{eq:type3}.
-\begin{align}
-    \text{Type 1 (nonuniform to uniform):}\quad
-    & f_{\mathbf{k}} = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
-    && \mathbf{k} \in I_{\mathbf{N}}
-    \label{eq:type1} \\
-    \text{Type 2 (uniform to nonuniform):}\quad
-    & c_j = \sum_{\mathbf{k} \in I_{\mathbf{N}}} f_{\mathbf{k}}\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
-    && j = 1, \dots, M
-    \label{eq:type2} \\
-    \text{Type 3 (nonuniform to nonuniform):}\quad
-    & f_l = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{s}_l \cdot \mathbf{x}_j},
-    && l = 1, \dots, N
-    \label{eq:type3}
-\end{align}
-Evaluated directly, each of these sums costs
-$\mathcal{O}(MN)$.
+for the set of Fourier modes. Three types of transform are distinguished, according to which side is nonuniform, as defined in Equations~\eqref{eq:type1}--\eqref{eq:type3}.
+Direct evaluation of each transform costs $\mathcal{O}(MN)$. The nonuniform fast Fourier transform (NUFFT) computes an approximation of
+the NUDFT that is within some tolerance bound $\varepsilon$ set by the user at a much lower cost $\mathcal{O}(M w^d + N \log N)$~\cite[Section~1]{barnett2019}, where $w$ is the width of the kernel introduced below.
 
-The nonuniform fast Fourier transform (NUFFT) computes an approximation of
-the NUDFT to a requested tolerance $\varepsilon$ at a much lower cost. For a
-type~1 transform it proceeds in three stages. \emph{Spreading} convolves each
+\subsection{Type 1 (Nonuniform to Uniform)}
+\begin{equation}
+    f_{\mathbf{k}} = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
+    \qquad \mathbf{k} \in I_{\mathbf{N}}
+    \label{eq:type1}
+\end{equation}
+A type~1 transform takes nonuniform points and returns uniformly spaced Fourier modes, as defined in Equation~\eqref{eq:type1}.
+It proceeds in three stages. \emph{Spreading} convolves each
 nonuniform point with a smooth, rapidly decaying kernel $\varphi$ of width $w$
 grid cells, which distributes its strength over the $w^d$ surrounding cells of
 a uniform grid. This fine grid is larger than the output grid by an
 upsampling factor $\sigma > 1$ in each dimension, so that it has
 $n_i \approx \sigma N_i$ cells along axis $i$. An ordinary FFT is then applied
-to the fine grid. Finally, \emph{deconvolution} keeps the central $N$ modes
+to the fine grid. Finally, \emph{deconvolution} keeps the central $N$ Fourier modes
 and divides each by the Fourier transform of the kernel, which undoes the
-convolution. This reduces the cost to $\mathcal{O}(M w^d + N \log N)$. During the 
-type~2 transform the coefficients are first
-corrected by the kernel's Fourier transform and padded to the fine grid, an
+convolution. 
+\subsection{Type 2 (Uniform to Nonuniform)}
+\begin{equation}
+    c_j = \sum_{\mathbf{k} \in I_{\mathbf{N}}} f_{\mathbf{k}}\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
+    \qquad j = 1, \dots, M
+    \label{eq:type2}
+\end{equation}
+A type~2 transform is the adjoint of type~1, not its inverse. It takes coefficients on the uniformly spaced Fourier modes and returns values at the nonuniform points, as defined in Equation~\eqref{eq:type2}.
+In a type~2 transform the coefficients are first divided by the kernel's Fourier transform and padded to the fine grid, an
 FFT follows, and \emph{interpolation} then evaluates the result at each
-nonuniform point as a kernel-weighted sum of the $w^d$ surrounding cells. A
-type~3 transform combines the two: it spreads the nonuniform points and then
+nonuniform point as a kernel-weighted sum of the $w^d$ surrounding cells.
+\subsection{Type 3 (Nonuniform to Nonuniform)}
+\begin{equation}
+    f_l = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{s}_l \cdot \mathbf{x}_j},
+    \qquad l = 1, \dots, N
+    \label{eq:type3}
+\end{equation}
+A type~3 transform takes nonuniform points and returns values at nonuniform target frequencies, as defined in Equation~\eqref{eq:type3}.
+A uniform is sized dynamically grid is sized dynamically, to cover extents of the source points and the target frequencies.
+It combines the two other types: First it processes nonuniform points using spreading from type~1 and then
 evaluates the result at the nonuniform frequencies with an inner type~2
-transform~\cite{barnett2019}.
+transform.
 
 \section{FINUFFT}
 \label{sec:finufft_intro}
@@ -140,8 +145,8 @@ the extra work of a type~3 is done here.
 Throughout this thesis, \texttt{makeplan}, \texttt{setpts} and \texttt{execute}
 are called \emph{calls}; the sort, spreading, FFT and deconvolution they
 perform are \emph{stages}; and the parts of a stage, such as the gathering,
-spreading and adding of a subproblem within the spreading stage, are
-\emph{steps}.
+spreading kernel evaluation and adding of a subproblem within the spreading
+stage, are \emph{steps}.
 
 \subsection{The Spreading Stage}
 \label{sec:spreading_stage}
@@ -151,12 +156,22 @@ subproblems, and each thread processes one subproblem at a time into a private
 buffer called a subgrid. This prevents threads from contending for the shared
 output grid. Processing a subproblem has three steps. \emph{Gathering} copies
 the subproblem's coordinates and strengths into contiguous scratch space.
-\emph{Spreading} evaluates the kernel around each point and accumulates the
-result into the subgrid. \emph{Adding} accumulates the finished subgrid into
+\emph{Spreading kernel evaluation} computes the kernel values around each point
+and accumulates the result into the subgrid. Figure~\ref{fig:spreading_point} shows this for one point in
+two dimensions: the kernel is evaluated at the $w$ nearest cells along each
+axis, and each of the $w^2$ cells of the block receives the product of the two
+values, multiplied by the strength of the point. \emph{Adding} accumulates the finished subgrid into
 the shared grid, wrapping at the periodic boundary. Interpolation, the type~2
 direction, has no adding step, since it reads from the grid rather than
 writing to it. Chapter~\ref{ch:sigma_selection} shows that the three steps
 respond to the spreader's parameters in different, often opposing, directions.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.6\textwidth]{figures/spreading_point/spreading_point.pdf}
+    \caption{Spreading of one point in two dimensions.}
+    \label{fig:spreading_point}
+\end{figure}
 
 \subsection{Configuration Parameters}
 \label{sec:finufft_parameters}
@@ -177,12 +192,12 @@ share the same points ($n_{\mathrm{tr}} > 1$), they are
     \item The \emph{upsampling factor} $\sigma$ sets how much larger the fine
     grid is than the output grid. Beatty et al.~\cite{beatty2005} were the first
     to show that values other than $2$ can be used, which allows work in the
-    spreading stage to be traded against work in the FFT.
+    spreading stage to be traded against work in the FFT;
     \item The \emph{maximum subproblem size} $S_{\max}$ is a batch size. For
     multithreaded spreading, the points are split into batches, called
-    subproblems, which are distributed among the threads.
+    subproblems, which are distributed among the threads;
     \item \emph{Sorting} groups points that lie close to each other into the
-    same subproblem.
+    same subproblem;
     \item The \emph{atomic-update threshold} affects the step that writes the
     result of a finished subproblem back to the shared grid. Below this number
     of threads, the shared grid is protected by a lock. Above it, the write-back
@@ -342,19 +357,28 @@ NUFFT implementations organise spreading around two units: a sorting unit that g
 
 cuFINUFFT~\cite{shih2021}, the GPU counterpart of FINUFFT, keeps this separation, with a limit on the points per subproblem that plays the role of $S_{\max}$. The parameters studied in Chapter~\ref{ch:sigma_selection} therefore have direct counterparts on the GPU. The constraint on them differs, however. On the GPU the padded subgrid must fit in shared memory, which sets a hard limit on the bin dimensions. On the CPU, a working set that spills from a cache is only slower. Despite their effect on performance, these structural parameters have received little attention. gNUFFTW keeps the sector width at the recommended value of $8$ and leaves it out of its search. In the released FINUFFT, the bin dimensions are compile-time constants that cannot be changed at all.
 
-\section{Performance Characterisation}
+\section{Performance Characterisation Techniques}
 \label{sec:related_perf}
 
 Explaining why a configuration is fast requires seeing where the time goes, and hardware performance counters make this possible. The counters~\cite{intelsdm} are a small set of processor registers that count events, such as cache misses, as a program runs. Which events are available varies between processors, and not all of them are accurate, so they must be chosen with care. The operating system saves and restores the counters as threads are scheduled, which allows counts to be attributed to a single process. On Linux they are read through the \texttt{perf} tool~\cite{perf}, whose features and overhead Weaver~\cite{weaver2013} documents.
 
 Counters alone show how many events occurred, not why a parallel program falls short of its ideal speed-up. Eyerman et al.~\cite{eyerman2012} split that shortfall into one component per cause. The causes include synchronisation, interference between threads in the shared cache and in memory, and imbalance in the work given to each thread. Several of these leave distinguishable traces in \texttt{perf}. Time lost to synchronisation appears as cycles inside the routine that takes the lock or performs the atomic update. Interference appears in the miss counters of the cache level concerned, which can be compared between runs on one thread and on many. Imbalance appears in neither. Instead, it shows as a difference between wall time and cycle count, because a thread that has run out of work retires no cycles while the phase continues.
 
-Whether a step is limited by computation or by data movement is described by the Roofline model of Williams et al.~\cite{williams2009roofline}. The model characterises a kernel by its arithmetic intensity $I$, the number of floating-point operations it performs per byte it moves, and bounds its attainable performance by the peak floating-point rate $P_{\text{peak}}$ of the processor and the bandwidth $B$ of the memory the data comes from, as given in Equation~\eqref{eq:roofline}.
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.7\textwidth]{figures/roofline/roofline.pdf}
+    \caption{The roofline model on logarithmic axes.}
+    \label{fig:roofline}
+\end{figure}
+
+The arithmetic intensity of a step determines whether it is compute-bound or memory-bound. The roofline model of Williams et al.~\cite{williams2009roofline} shows how this intensity $I$, the number of floating-point operations performed per byte moved, limits the maximum attainable performance $P$ in flop/s. The limit is set by the peak floating-point rate $P_{\text{peak}}$ of the processor and the bandwidth $B$ of the memory the data comes from, as given in Equation~\eqref{eq:roofline}.
 \begin{equation}
     P \le \min\left(P_{\text{peak}},\; I \cdot B\right)
     \label{eq:roofline}
 \end{equation}
-At low intensity a kernel is memory-bound and its speed is set by bandwidth. At high intensity it is compute-bound. Each level of the cache hierarchy has its own bandwidth, so a kernel whose working set spills from one level to the next becomes slower without its arithmetic changing. The steps of spreading (Section~\ref{sec:spreading_stage}) sit on different sides of this bound. The adding step does little arithmetic per cell written, so it is memory-bound. Spreading evaluates the kernel $w^d$ times per point, so it is compute-bound as long as the region it writes stays in cache.
+This bound splits all workloads into two regions, shown in Figure~\ref{fig:roofline}. Below an intensity of $P_{\text{peak}}/B$ a workload is memory-bound, and its performance is limited by bandwidth. Above it the workload is compute-bound, and its performance is limited by the peak floating-point rate. Each level of the cache hierarchy has its own bandwidth, so a step whose working set spills from one level to the next can become slower without its arithmetic changing.
+
+The steps of spreading (Section~\ref{sec:spreading_stage}) fall into different regions. The adding step does little arithmetic per cell written, so it is memory-bound. The spreading kernel evaluation updates $w^d$ cells per point, so it is compute-bound as long as the subgrid it writes to stays in cache.
 
 \section{Limitations of Existing Work}
 \label{sec:related_gap}

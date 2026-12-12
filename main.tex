@@ -13,6 +13,7 @@
 \usepackage{microtype}
 \usepackage{acronym}
 \usepackage{longtable}
+\usepackage{xltabular}
 \usepackage{pdflscape}
 
 % Page geometry
@@ -85,6 +86,9 @@
 
 % Table of contents
 \tableofcontents
+% No blank pages between the lists and before Chapter 1
+\let\origcleardoublepage\cleardoublepage
+\let\cleardoublepage\clearpage
 \listoffigures
 \listoftables
 
@@ -95,6 +99,7 @@
 
 % Chapters
 \input{chapters/01_introduction}
+\let\cleardoublepage\origcleardoublepage
 \input{chapters/02_background}
 \input{chapters/03_parameter_importance}
 \input{chapters/04_sigma_selection}

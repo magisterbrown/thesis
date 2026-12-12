@@ -35,7 +35,7 @@ The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next23
 
 \section{Subgrid Size}
 \label{sec:subgrid_size}
-This section explain 
+This section explains
 The total size of all subgrids influences the memory demand of spreading. A subgrid is a cuboid that wraps all the points assigned to its subproblem, padded by the kernel width. Subproblems themselves are picked from a partially bin-sorted array of points: rather than fully sorting all points by position, the points are only sorted into coarse bins, and each subproblem is then formed by taking a contiguous run of $S_{\max}$ points from this partially-sorted array. Because the points are randomly distributed, the subgrids of different subproblems sometimes overlap, so the sum of all subgrid areas exceeds the area of the fine grid. Figure~\ref{fig:subgrid_overlap} shows how the first 20 such cuboids are written into the global grid, and how much they overlap one another along both axes. The rest of this section shows that the two parameters under consideration act on the subgrid in the same direction: increasing the bin size or decreasing $S_{\max}$ makes the sum of subgrids larger relative to the number of points they hold, so the stage clears and adds back more cells per nonuniform point. The add step reads and writes every subgrid cell's counterpart in the shared fine grid, and once the subgrids no longer fit in cache their own cells travel to and from memory as well, so a larger subgrid per point raises the bandwidth demand of the stage that Section~\ref{sec:memory_bound} identified as its limit.
 
 \subsection{Estimating Average Subgrid Size}
@@ -118,11 +118,11 @@ This section estimates the memory demand of the spreading stage. Spreading proce
 \subsection{Spreading Algorithm Analysis}
 This subsection explains the memory operations of each step and then estimates the memory demand per nonuniform point.
 \begin{enumerate}
-    \item \emph{Gather.} The $d$ coordinates and the strength of a point are loaded into a staging buffer. If the buffer does not fit in cache, its lines from the previous subproblem have to be loaded before they are overwritten, and the new writes into it are evicted to memory.
+    \item \emph{Gather.} The $d$ coordinates and the strength of a point are loaded into a staging buffer. If the buffer does not fit in cache, its lines from the previous subproblem have to be loaded before they are overwritten, and the new writes into it are evicted to memory;
 
-    \item \emph{Clearing.} This step clears the subgrid, a second buffer that stores the results of the subproblem. If the subgrid is larger than the cache, part of it spills to main memory after clearing and has to be loaded back.
+    \item \emph{Clearing.} This step clears the subgrid, a second buffer that stores the results of the subproblem. If the subgrid is larger than the cache, part of it spills to main memory after clearing and has to be loaded back;
 
-    \item \emph{Spreading kernel.} The points are fetched from the staging buffer, and the results are written to the subgrid.
+    \item \emph{Spreading kernel.} The points are fetched from the staging buffer, and the results are written to the subgrid;
 
     \item \emph{Adding.} Finally, the whole subgrid is added to the fine grid.
 \end{enumerate}
@@ -189,9 +189,9 @@ Leaving out the compulsory traffic, which is the same for every bin size -- the 
 \end{align}
 Each term belongs to one step of the sort:
 \begin{enumerate}
-    \item \emph{Clearing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads.
-    \item \emph{Counting pass.} Once the counter histogram no longer fits in cache, the counter line is fetched from memory and later written back ($P_{\mathrm{count}}$ reads and writes).
-    \item \emph{Prefix sum.} The counters are turned into the offset at which each bin starts in \texttt{ret}, reading and writing the histogram once more, another $n_t n_{\mathrm{bins}}/(16 M)$ lines per point. Together the two steps give the last term of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}.
+    \item \emph{Clearing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads;
+    \item \emph{Counting pass.} Once the counter histogram no longer fits in cache, the counter line is fetched from memory and later written back ($P_{\mathrm{count}}$ reads and writes);
+    \item \emph{Prefix sum.} The counters are turned into the offset at which each bin starts in \texttt{ret}, reading and writing the histogram once more, another $n_t n_{\mathrm{bins}}/(16 M)$ lines per point. Together the two steps give the last term of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes};
     \item \emph{Placement pass.} The coordinates are read again, the offset of the point's bin is read and advanced ($P_{\mathrm{place}}$ reads and writes), and the point's index is written into the open line of its bin in \texttt{ret}. One line of \texttt{ret} is written for every eight points; if the open line was evicted before it was full, it must be fetched again and written back once more (another $P_{\mathrm{place}}$ reads and writes).
 \end{enumerate}
 A bin size therefore trades the add traffic of Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, which falls as the bins shrink, against the sort traffic of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, which rises.
@@ -199,7 +199,7 @@ A bin size therefore trades the add traffic of Equations~\eqref{eq:spread_reads}
 \begin{figure}[ht]
     \centering
     \includegraphics[width=\textwidth]{figures/binsort_locality/binsort_locality.pdf}
-    \caption{The same points at three levels of sorting, coloured by position in the array the spreader reads. Bin sorting confines a contiguous run to a band one bin tall.}
+    \caption{The same points at three levels of sorting.}
     \label{fig:binsort_locality}
 \end{figure}
 
@@ -218,9 +218,9 @@ It is written repeatedly as the bin is consumed, so spreading slows once it no l
 \label{sec:selection_algorithm}
 The estimates of this chapter combine into a procedure that chooses the bin dimensions and $S_{\max}$ for a given transform before it runs. Its inputs are the dimension $d$, the precision, the fine grid $N_1 \times \dots \times N_d$, the number of points $M$, the number of threads $n_{\mathrm{thr}}$, the kernel width $w$, and the sizes of the L1d, L2 and L3 caches. It assumes uniformly distributed points and needs no measurement of the input.
 \begin{enumerate}
-    \item \emph{Candidate bins.} Take powers of two, $b_x \in \{16, \dots, 2{,}048\}$ and $b_y, b_z \in \{4, \dots, 64\}$, and keep those with $b_x \ge b_y \ge b_z$ whose padded region, Equation~\eqref{eq:padded_bin}, fits in $0.9$ of L1d. The library default, $16 \times 4 \times 4$, is the smallest bin allowed in every dimension; if no candidate fits, the default is the only one.
-    \item \emph{Candidate subproblem sizes.} Take $40$ values of $S_{\max}$ spaced logarithmically up to $M / n_{\mathrm{thr}}$, so that every thread receives at least one subproblem, and keep those of at least $2{,}500$ points, below which the subgrid of a subproblem is mostly padding.
-    \item \emph{Estimate.} For every pair, calculate the number of DRAM requests per point of the bin sort, Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, and of the spreading stage, Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}. 
+    \item \emph{Candidate bins.} Take powers of two, $b_x \in \{16, \dots, 2{,}048\}$ and $b_y, b_z \in \{4, \dots, 64\}$, and keep those with $b_x \ge b_y \ge b_z$ whose padded region, Equation~\eqref{eq:padded_bin}, fits in $0.9$ of L1d. The library default, $16 \times 4 \times 4$, is the smallest bin allowed in every dimension; if no candidate fits, the default is the only one;
+    \item \emph{Candidate subproblem sizes.} Take $40$ values of $S_{\max}$ spaced logarithmically up to $M / n_{\mathrm{thr}}$, so that every thread receives at least one subproblem, and keep those of at least $2{,}500$ points, below which the subgrid of a subproblem is mostly padding;
+    \item \emph{Estimate.} For every pair, calculate the number of DRAM requests per point of the bin sort, Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, and of the spreading stage, Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}; 
     \item \emph{Choose} the pair with the fewest DRAM requests.
 \end{enumerate}
 The search evaluates at most a few hundred closed-form expressions and takes well under a millisecond, which is negligible against the plan and the transform. Because the spreading stage is limited by memory bandwidth above about ten threads (Section~\ref{sec:memory_bound}), minimising the lines moved is a proxy for minimising time there.

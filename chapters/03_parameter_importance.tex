@@ -127,7 +127,7 @@ Figure~\ref{fig:gp_histogram} shows the distribution of times across all complet
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.8\textwidth]{figures/parameter_importance_2d/optuna_histogram_2d.pdf}
-    \caption{Measured times of the search trials, with the default and the best configuration marked. Trials were stopped at eight seconds.}
+    \caption{Measured times of the search trials.}
     \label{fig:gp_histogram}
 \end{figure}
 
@@ -150,7 +150,7 @@ To find out what limits the spreading stage, the reference transform (Section~\r
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.85\textwidth]{figures/memory_bound/scaling.pdf}
-    \caption{DRAM bandwidth (top) and summed IPC (bottom) of the spreading stage against thread count, reference transform. Dotted: one thread scaled linearly; shaded: two hardware threads per core.}
+    \caption{DRAM bandwidth and summed IPC of spreading against thread count.}
     \label{fig:memory_bound}
 \end{figure}
 

@@ -13,7 +13,68 @@ The chapter follows the order of the models. It first validates the two costs of
 
 \section{Evaluating the Upsampling Factor Models}
 
-The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are validated separately. Both were measured with Google Benchmark~\cite{googlebenchmark} on the platform of Section~\ref{sec:platform}: spreading on a single thread, where its cost follows the operation count the model predicts, and the FFT on one thread and on all threads, to show where its cost departs from the asymptotic estimate.
+The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are evaluated separately. The section first breaks spreading down into its steps and counts the operations of each, to show which of them depend on the upsampling factor and why the model counts only the inner loop. It then validates that model against the spreading time measured on a single thread, where the cost follows the operation count. Finally, it compares the FFT cost model with the FFT measured on one thread and on all threads, to show where the cost departs from the asymptotic estimate. All measurements were taken with Google Benchmark~\cite{googlebenchmark} on the platform of Section~\ref{sec:platform}.
+
+\subsection{Spreading overheads}
+
+The spreading performs the eight steps listed below. Table~\ref{tab:spread_steps} gives the arithmetic and memory operations of each step, every entry in the form \emph{number of operations}: \emph{operation type}. A few operations run a fixed number of times, but the number of most depends on the properties of the transform and is expressed by the variables of the table. To model the upsampling factor, these variables are split into those that depend on it and those that do not. Of the latter, $d$ is the number of dimensions of the transform and $W$ the width of a SIMD register in floating-point values, so the steps gather points, load point and compute indices add a constant overhead. The variables that depend on the upsampling factor are highlighted in red: the kernel width \textcolor{red}{$w$} that follows from Equation~\eqref{eq:kernel_width}, the number \textcolor{red}{$N_C$} of coefficients of the Horner polynomial that approximates the kernel, which is determined dynamically by fitting polynomial of degree 19 and then truncating from the highest degree down, and the number of \textcolor{red}{cells} in the subgrid that is estimated for different dimensions with Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} where $w$ determines extra padding added around subproblem grids.
+
+\begin{enumerate}
+    \item \textbf{Gather points.} Copy the coordinates and strength of each point, in the order of the sort permutation, into contiguous arrays and rescale the coordinates to the fine grid;
+    \item \textbf{Load point.} Load the coordinates and strength of the point;
+    \item \textbf{Bound and zero subgrid.} Compute the bounds of the subgrid from all points of the subproblem and set the subgrid to zero;
+    \item \textbf{Compute indices.} Compute the indices of the grid cells around the point. The size of this area depends on the upsampling factor;
+    \item \textbf{Evaluate polynomial.} Evaluate the Horner polynomial to obtain the kernel weights;
+    \item \textbf{Scale weights.} Multiply the weights of the first dimension by the strength of the point;
+    \item \textbf{Run inner loop.} Load a vector of cells, add the product of the weights and the point strength, and store the vector back in the subgrid;
+    \item \textbf{Add subgrid.} Add the subgrid to the grid.
+\end{enumerate}
+
+The aim is a simple model of the cost of spreading that can guide the choice of the upsampling factor. The steps that add a constant overhead can be omitted from such a model. Of the remaining steps, the inner loop dominates in large two- and three-dimensional transforms: the other steps grow at most linearly with $w$, while the inner loop grows as $w^d$, so its cost changes fastest as $\sigma$ varies. Table~\ref{tab:inner_vs_others} shows this for four transforms. From $\sigma = 2$ to $\sigma = 1.25$, the inner loop gains $84$ to $5{,}580$ instructions per point, while all other steps together change by at most $22$. In one-dimensional transforms the inner loop is shorter, and the evaluation of the Horner polynomial can take a significant share of the time. Finally, the arithmetic and memory operations of the inner loop are proportional to each other, with one load and one store for every fused multiply--add. The model should therefore hold both on a single thread, where the arithmetic sets the time, and on many threads, where the memory traffic does according to the (Section~\ref{sec:memory_bound}).
+
+\begin{table}[ht]
+    \centering
+    \footnotesize
+    \begin{tabular}{@{}lrrrrrrrr@{}}
+        \toprule
+        & \multicolumn{2}{c}{2D, $\varepsilon = 10^{-6}$} & \multicolumn{2}{c}{2D, $\varepsilon = 10^{-9}$} & \multicolumn{2}{c}{3D, $\varepsilon = 10^{-6}$} & \multicolumn{2}{c}{3D, $\varepsilon = 10^{-9}$} \\
+        \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(l){8-9}
+        Steps & Arith. & Memory & Arith. & Memory & Arith. & Memory & Arith. & Memory \\
+        \midrule
+        Run inner loop & $+37$ & $+47$ & $+95$ & $+145$ & $+890$ & $+1{,}132$ & $+2{,}328$ & $+3{,}252$ \\
+        All other steps & $+1.3$ & $-2.2$ & $+3.3$ & $-3.2$ & $-0.2$ & $-15.7$ & $-1.7$ & $-20.3$ \\
+        \midrule
+        Ratio & $28$ & $21$ & $29$ & $45$ & $5{,}115$ & $72$ & $1{,}373$ & $160$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Change in instructions per point from $\sigma = 2$ to $\sigma = 1.25$.}
+    \label{tab:inner_vs_others}
+\end{table}
+
+\begin{table}[ht]
+    \centering
+    \newcommand{\sw}{\textcolor{red}{w}}
+    \newcommand{\sV}{\lceil 2\textcolor{red}{w}/W \rceil}
+    \newcommand{\sNC}{\textcolor{red}{N_C}}
+    \newcommand{\scells}{\textcolor{red}{\mathrm{cells}}}
+    \footnotesize
+    \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+        \toprule
+        Step & Arithmetic & Loads / stores \\
+        \midrule
+        1. Gather points & $d$: FMA; $d$: floor; $d$: sub; $d$: mul & $d+3$: load; $d+2$: store \\
+        2. Load point & $1$: shuffle & $d+2$: load \\
+        3. Bound and zero subgrid & $2d/W$: min/max & $d/W$: load; $2\,\scells/W$: store per subproblem \\
+        4. Compute indices & $d$: sub; $d$: ceil; $d$: convert; $d$: sub & --- \\
+        5. Evaluate polynomial & $d(\sNC-1)$: FMA; $d$: fnma; $d$: mul; $d$: shuffle & $d\,\sNC$: load; $2d$: store \\
+        6. Scale weights & $\sV$: shuffle; $\sV$: mul & $\sV/2$: load \\
+        \textbf{7. Run inner loop} & $\sV \sw^{d-1}$: FMA; $\sw^{d-1}$: int\_mul; $3\sw^{d-1}$: int\_add; $\sw^{d-1}$: int\_cmp & $(\sV+1)\sw^{d-1}$: load; $\sV \sw^{d-1}$: store \\
+        8. Add subgrid & $\scells/W$: atomic\_add & $2\,\scells/W$: load \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Instructions per point for each step of spreading.}
+    \label{tab:spread_steps}
+\end{table}
 
 \subsection{Validating the Spreading Cost Model}
 \label{sec:validate_spreading}
@@ -21,7 +82,6 @@ The spreading cost model of Section~\ref{spcost} gives the number of SIMD operat
 
 The model counts operations, so multiplying it by the floating-point rate of the processor (Table~\ref{tab:platform}) does not give the measured time. Every counted operation is a fused multiply--add that comes with one vector load and one vector store of the subgrid, and each point carries a further cost that the model does not count: the evaluation of its kernel values, the index arithmetic and the reading of the point itself. This overhead does not depend on the upsampling factor. The time therefore follows the predicted cost only up to a scale and an offset, so Figure~\ref{fig:sigma_sweep_1e6} shows the measured time on the left axis and the modelled cost on the right axis, and the comparison is about their shapes.
 
-Figure~\ref{fig:sigma_sweep_1e6} shows this comparison for one, two and three dimensions. In all three, the spreading time does not change continuously with $\sigma$: it stays on a plateau and then drops sharply, and the model predicts every one of these drops. In one dimension (Figure~\ref{fig:sigma_sweep_1e6_1d}) the modelled cost falls from $2 \times 10^8$ to $1.6 \times 10^8$ operations between $\sigma = 1.4$ and $1.45$, because above $\sigma = 1.4$ four AVX2 instructions per point are enough to spread a point instead of five. Elsewhere the cost stays flat in one dimension, since a narrower kernel does not save a whole SIMD instruction. In two and three dimensions (Figures~\ref{fig:sigma_sweep_1e6_2d} and~\ref{fig:sigma_sweep_1e6_3d}) the plateaus are less flat and the curves fall in more and smaller steps, because vectorisation works only along one dimension: the factor $w^{d-1}$ in Equation~\eqref{eq:simd_cost} is not rounded to the SIMD width, so every narrowing of the kernel lowers the cost.
 
 For each configuration, the agreement is measured by the Pearson correlation of Equation~\eqref{eq:pearson} between the predicted costs $c_i$ and the measured times $t_i$ at the $n = 16$ values of $\sigma$.
 \begin{equation}
@@ -36,7 +96,7 @@ It is $1$ when the measured time is an exact linear function of the predicted co
 \end{equation}
 A plain mean of $r$ is ill-suited to this, because $r$ is bounded by $1$ and its scale is compressed near that bound: an improvement from $0.90$ to $0.99$ reduces the unexplained variance tenfold, while one from $0.40$ to $0.49$ hardly changes it, yet both count the same in a plain mean. The transformed value $z$ is approximately normally distributed with a variance of $1/(n-3)$ that does not depend on $r$, so averaging $z$ weighs every configuration alike. A single poor configuration therefore does not dominate the average. Over all configurations, the Fisher-$z$ mean correlation between the predicted cost and the measured spreading time is $\bar r = 0.989$.
 
-Four configurations have a low correlation or cannot be assessed by correlation at all. In one-dimensional single precision at $\varepsilon = 10^{-2}$, $10^{-4}$ and $10^{-5}$ (Figures~\ref{fig:sigma_sweep_all_1d_single_1e-02}, \ref{fig:sigma_sweep_all_1d_single_1e-04} and~\ref{fig:sigma_sweep_all_1d_single_1e-05}), the kernel width does not change with $\sigma$, so the model predicts the same cost for every upsampling factor and $r$ is undefined; in two-dimensional single precision at $\varepsilon = 10^{-2}$ (Figure~\ref{fig:sigma_sweep_all_2d_single_1e-02}), the correlation is only $r = 0.47$. These cases may look like wrong predictions, but in three of them the measured time varies by at most $2.2\%$ over the whole range of $\sigma$, so their deviations from the model are mostly noise.
+Four configurations have a low correlation or cannot be assessed by correlation at all. While, in one-dimensional single precision at $\varepsilon = 10^{-2}$, $10^{-4}$ and $10^{-5}$ (Figures~\ref{fig:sigma_sweep_all_1d_single_1e-02}, \ref{fig:sigma_sweep_all_1d_single_1e-04} and~\ref{fig:sigma_sweep_all_1d_single_1e-05}), the kernel width does not change with $\sigma$, so the model predicts the same cost for every upsampling factor and $r$ is undefined; in two-dimensional single precision at $\varepsilon = 10^{-2}$ (Figure~\ref{fig:sigma_sweep_all_2d_single_1e-02}), the correlation is only $r = 0.47$. These cases may look like wrong predictions, but in three of them the measured time varies by at most $2.2\%$ over the whole range of $\sigma$, so their deviations from the model are mostly noise.
 
   
 \begin{figure}[ht]
@@ -61,7 +121,7 @@ Four configurations have a low correlation or cannot be assessed by correlation 
         \caption{3D.}
         \label{fig:sigma_sweep_1e6_3d}
     \end{subfigure}
-    \caption{Measured spreading time and modelled cost against $\sigma$, $\varepsilon = 10^{-6}$, double precision, single thread.}
+    \caption{Spreading time and modelled cost against $\sigma$, $\varepsilon = 10^{-6}$.}
     \label{fig:sigma_sweep_1e6}
 \end{figure}
 
@@ -124,16 +184,15 @@ For the choice of $\sigma$, these results mean the following. Raising $\sigma$ f
         \label{fig:ducc_fft_3d_single}
     \end{subfigure}
 
-    \caption{DUCC FFT throughput of complex transforms in 1D, 2D and 3D, single and double
-    precision, single- and~\mbox{multithreaded}.}
+    \caption{DUCC FFT throughput of complex transforms.}
     \label{fig:ducc_fft_scaling}
 \end{figure}
 
 \section{Subgrid Size}
 \label{sec:eval_subgrid}
-To evaluate the subgrid size model, the average subgrid size is measured during actual transforms and compared with the prediction. Table~\ref{tab:subgrid_pred} shows that the prediction error stays below $1\%$. The error arises because real subgrids are formed during the transform from a finite number of points, while the model estimates their average size as if the number of points were infinite. By the law of large numbers, the estimate improves as the number of points and the size of the transform grow.
+To evaluate the subgrid size model, the average subgrid size is measured during actual rectangular transforms and compared with the prediction. Table~\ref{tab:subgrid_pred} shows that the prediction error stays below $1\%$. The error arises because real subgrids are formed during the transform from a finite number of points, while the model estimates their average size as if the number of points were infinite. By the law of large numbers, the estimate improves as the number of points and the size of the transform grow.
 
-Each dimensionality is evaluated separately, since each has its own formula: Table~\ref{tab:subgrid_1d} against Equation~\eqref{eq:subgrid_1d}, Table~\ref{tab:subgrid_2d} against Equation~\eqref{eq:subgrid_2d} and Table~\ref{tab:subgrid_3d} against Equation~\eqref{eq:subgrid_3d}. In 1D at unit density the subgrid is as long as the subproblem is large, plus a constant (Table~\ref{tab:subgrid_1d}), and every prediction is $5$ cells too large. The model counts the first and last bins of a run in full, but the run takes only some of the points in those two bins, and they stop on average about $2.5$ cells short of each bin edge. In 2D and 3D the error varies between cases but stays small.
+Each dimensionality is evaluated separately, since each has its own formula: Table~\ref{tab:subgrid_1d} against Equation~\eqref{eq:subgrid_1d}, Table~\ref{tab:subgrid_2d} against Equation~\eqref{eq:subgrid_2d} and Table~\ref{tab:subgrid_3d} against Equation~\eqref{eq:subgrid_3d}. In 1D at unit density the subgrid is as long as the subproblem is large, plus a constant (Table~\ref{tab:subgrid_1d}), and every prediction is $5$ cells too large. The model counts the first and last bins of a run in full, but the run takes only some of the points in those two bins, and they stop on average about $2.5$ cells short of each bin edge. In 2D and 3D the error varies between cases but stays small. There the subgrid sizes are calculated dynamically during the transform, from the locations of the points in each batch, while the estimate is just the result of a formula. With more points, by the law of large numbers, the measured sizes get closer to the estimate.
 \begin{table}[ht]
     \centering
     \scriptsize
@@ -248,7 +307,7 @@ The bin dimensions have many nonlinear effects on the performance of spreading a
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.8\textwidth]{figures/bin_cache/bin_cache.pdf}
-    \caption{L1 and L2 miss rates and spreading cycles against the bin dimensions, 2D, $1$\,GiB, unit density.}
+    \caption{L1 and L2 miss rates and spreading cycles against the bin dimensions.}
     \label{fig:spread_l2}
 \end{figure}
 

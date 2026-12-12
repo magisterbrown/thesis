@@ -73,17 +73,17 @@ defaults and heuristics, all of which the user could override with any value in 
 range:
 \begin{itemize}
     \item the \emph{upsampling factor} $\sigma$, range is any real between 1.15 and 2.0, heuristics choose 
-    $1.25$, or $2$ when the point density or the requested accuracy was high
+    $1.25$, or $2$ when the point density or the requested accuracy was high;
     \item the \emph{maximum subproblem size} $S_{\max}$, from $1$ to the number of
     points per thread $M/n_{\mathrm{thr}}$, was $10^5$ points in two
     and three dimensions and $10^4$ in one, or fewer if a thread had fewer points
-    than~that
+    than~that;
     \item the \emph{bin dimensions}, integer from $1$ to the fine-grid size $N_i$ along
     each axis, were $16$ grid cells along the $x$ axis and
-    $4$ along the others, a constant compiled into the library
+    $4$ along the others, a constant compiled into the library;
     \item \emph{sorting of nonuniform points by coordinates}, either on or off,
     and was enabled by heuristics for inputs of
-    realistic size
+    realistic size;
     \item the \emph{atomic-update threshold}, any number of threads, was set to $10$.
 \end{itemize}
 These defaults were tuned by the authors for common combinations of transform
@@ -165,12 +165,9 @@ performance than the library defaults.
 This thesis addresses three questions.
 
 \begin{enumerate}
-    \item \textbf{Which of FINUFFT's configuration parameters affect performance
-    significantly on the machine under test?}
-    \item \textbf{Can models describe how changing each parameter affects the
-    cost of the individual stages of the transform?} 
-    \item \textbf{Can such models choose a better configuration before a
-    transform runs?} 
+    \item \textbf{Which of FINUFFT's configuration parameters significantly affect performance on the machine under test?}
+    \item \textbf{How precise can analytical models capture the effect of parameter changes on the individual stages of the transform?} 
+    \item \textbf{Can such models choose a better configuration before a transform runs?} 
 \end{enumerate}
 
 \section{Contributions}
@@ -194,7 +191,7 @@ measurement results, and a selection procedure built on those models.
     than the library defaults, the best of them by $23.3\%$ on the reference
     transform. The same search shows which parameters matter: whether the points
     are sorted dominates, and once sorting is enabled, the upsampling factor and
-    the bin dimensions account for most of the remaining variation.
+    the bin dimensions account for most of the remaining variation;
 
     \item \textbf{An explanation of the spreader parameters' trade-offs.} Each
     parameter makes one stage cheaper and another more expensive, and the
@@ -208,14 +205,14 @@ measurement results, and a selection procedure built on those models.
     \item \textbf{A closed-form model of subgrid size.} The average size of the
     subgrid produced by a given subproblem size and bin shape is derived in one,
     two and three dimensions and validated against
-    subgrids logged by the spreader.
+    subgrids logged by the spreader;
 
     \item \textbf{Cost models for the upsampling factor.} The cost of spreading
     as a function of the upsampling factor is reproduced across all three
     dimensions, so the effect of raising the upsampling factor on that stage can be evaluated without profiling.
     The cost of the FFT behaves differently depending on whether the fine grid
     fits in the last-level cache, at a grid size set by the cache rather than
-    fitted to measurements.
+    fitted to measurements;
 
     \item \textbf{A memory traffic model of the bin sort and the spreading
     stage.} The DRAM lines moved per point by each stage are expressed in terms

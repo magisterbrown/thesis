@@ -1,11 +1,19 @@
 \chapter*{List of Symbols}
 \addcontentsline{toc}{chapter}{List of Symbols}
+\markboth{List of Symbols}{List of Symbols}
+{\small
 
-\noindent
-\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\begin{xltabular}{\textwidth}{@{}l l X@{}}
 \toprule
 \textbf{Symbol} & \textbf{Unit} & \textbf{Meaning} \\
 \midrule
+\endfirsthead
+\toprule
+\textbf{Symbol} & \textbf{Unit} & \textbf{Meaning} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
 \multicolumn{3}{@{}l}{\emph{Problem}} \\
 $M$             & points     & number of nonuniform points \\
 $d$             & ---        & number of dimensions, $1$, $2$ or $3$ \\
@@ -47,5 +55,5 @@ $\mathrm{ramp}(x; a, c)$ & --- & log-linear interpolation from $0$ at $x = a$ to
 $n_{\mathrm{bins}}$ & bins   & sort bins covering the fine grid \\
 $n_t$           & threads    & threads used by the bin sort \\
 $P_{\mathrm{count}}$, $P_{\mathrm{place}}$ & --- & probability that a counter access misses in the counting and the placement pass \\
-\bottomrule
-\end{tabularx}
+\end{xltabular}
+}
