@@ -73,6 +73,7 @@ Direct evaluation of each transform costs $\mathcal{O}(MN)$. The nonuniform fast
 the NUDFT that is within some tolerance bound $\varepsilon$ set by the user at a much lower cost $\mathcal{O}(M w^d + N \log N)$~\cite[Section~1]{barnett2019}, where $w$ is the width of the kernel introduced below.
 
 \subsection{Type 1 (Nonuniform to Uniform)}
+\label{sec:type1}
 \begin{equation}
     f_{\mathbf{k}} = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
     \qquad \mathbf{k} \in I_{\mathbf{N}}
@@ -89,6 +90,7 @@ to the fine grid. Finally, \emph{deconvolution} keeps the central $N$ Fourier mo
 and divides each by the Fourier transform of the kernel, which undoes the
 convolution. 
 \subsection{Type 2 (Uniform to Nonuniform)}
+\label{sec:type2}
 \begin{equation}
     c_j = \sum_{\mathbf{k} \in I_{\mathbf{N}}} f_{\mathbf{k}}\, e^{\pm i\, \mathbf{k} \cdot \mathbf{x}_j},
     \qquad j = 1, \dots, M
@@ -99,14 +101,15 @@ In a type~2 transform the coefficients are first divided by the kernel's Fourier
 FFT follows, and \emph{interpolation} then evaluates the result at each
 nonuniform point as a kernel-weighted sum of the $w^d$ surrounding cells.
 \subsection{Type 3 (Nonuniform to Nonuniform)}
+\label{sec:type3}
 \begin{equation}
     f_l = \sum_{j=1}^{M} c_j\, e^{\pm i\, \mathbf{s}_l \cdot \mathbf{x}_j},
     \qquad l = 1, \dots, N
     \label{eq:type3}
 \end{equation}
 A type~3 transform takes nonuniform points and returns values at nonuniform target frequencies, as defined in Equation~\eqref{eq:type3}.
-A uniform is sized dynamically grid is sized dynamically, to cover extents of the source points and the target frequencies.
-It combines the two other types: First it processes nonuniform points using spreading from type~1 and then
+The uniform fine grid is sized dynamically to cover the extents of both the source points and the target frequencies, so its size does not depend on the number of target frequencies.
+A type~3 transform combines the two other types: it first processes the nonuniform points using the spreading of type~1 and then
 evaluates the result at the nonuniform frequencies with an inner type~2
 transform.
 

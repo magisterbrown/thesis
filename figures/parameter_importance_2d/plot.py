@@ -26,7 +26,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-BAR, BAR2, DEFAULT, BEST = "#2a78d6", "#7b3fb5", "#c2410c", "#1baf7a"
+BAR, BAR2, DEFAULT, BEST = "#2a78d6", "#7b3fb5", "#c1121f", "#14532d"
+HIST = "#9ec5f0"             # pale, so the two marker lines stand out
 DEFAULT_S = 2.142         # sigma=1.25, sort=1, bins 16x4, max_sp=100k;
                            # median of 5 runs on the same node
 TIMEOUT_S = 20.0            # trials at the cap are censored, not measured
@@ -42,16 +43,17 @@ def read(name):
 def histogram(ax, times):
     lo, hi = min(times), max(times)
     bins = np.logspace(np.log10(lo * 0.9), np.log10(hi * 1.1), 34)
-    ax.hist(times, bins=bins, color=BAR, edgecolor="white", linewidth=0.5)
-    # the two markers sit within 7% of each other, so the labels are stacked and
-    # pushed to opposite sides rather than both hung off the line
-    for x, c, lab, yf, dx, ha in (
-            (min(times), BEST, f"best {min(times):.3f} s", 0.96, -5, "right"),
-            (DEFAULT_S, DEFAULT, f"default {DEFAULT_S:.3f} s", 0.86, 5, "left")):
-        ax.axvline(x, color=c, lw=1.6, ls="--", zorder=5)
-        ax.annotate(lab, (x, yf), xycoords=("data", "axes fraction"),
-                    textcoords="offset points", xytext=(dx, 0), ha=ha,
-                    va="center", fontsize=8.5, color=c)
+    ax.hist(times, bins=bins, color=HIST, edgecolor="white", linewidth=0.5)
+    # the labels stand above the frame, so they cannot run into the bars or the
+    # y axis; the two lines are close, so the default's starts at its line
+    for x, c, ls, lab, ha in (
+            (min(times), BEST, "--", f"best {min(times):.3f} s", "center"),
+            (DEFAULT_S, DEFAULT, "--", f"default {DEFAULT_S:.3f} s", "left")):
+        ax.axvline(x, color="white", lw=4.6, zorder=4)   # halo against the bars
+        ax.axvline(x, color=c, lw=2.4, ls=ls, zorder=5)
+        ax.annotate(lab, (x, 1), xycoords=("data", "axes fraction"),
+                    textcoords="offset points", xytext=(0, 4), ha=ha,
+                    va="bottom", fontsize=9.5, fontweight="bold", color=c)
     ax.set_xscale("log")
     ax.set_xlabel("setpts + execute time [s]")
     ax.set_ylabel("trials")

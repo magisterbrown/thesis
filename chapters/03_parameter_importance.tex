@@ -44,45 +44,56 @@ All experiments in this thesis were run on a stand-alone machine, a single-socke
 \end{table}
 
 Single-threaded runs were pinned to logical CPU~0 with \texttt{taskset}, to avoid overhead of operating system migrating threads for load-balancing. Multi-threaded runs set the thread count through \texttt{OMP\_NUM\_THREADS}; runs described as using ``all threads'' used all $40$ hardware threads.
-% TODO: state OMP_PROC_BIND / OMP_PLACES if they were set, and whether turbo was left enabled.
 
-\subsection{FINUFFT configuration}
+\subsection{FINUFFT Configuration}
 \label{sec:software}
 
-FINUFFT~\cite{finufftsoftware} was built from source in CMake's \texttt{Release} configuration, with DUCC~\cite{ducc} selected as the FFT backend (\texttt{FINUFFT\_USE\_DUCC0=ON}). FFTW is therefore not used anywhere in this thesis: every FFT, and every FFT plan, referred to in the following chapters is DUCC's. The library was modified in two respects. First, the dimensions of the bins used to sort the nonuniform points are compile-time constants in FINUFFT, and were exposed as run-time options so that Chapters~\ref{ch:parameter_importance} and~\ref{ch:parameter_tuning} could vary them. Second, timers were added inside the spreader that record, for each thread, the time spent in each step of a subproblem and the thread's total busy time, since the library's own timers report only the spreading stage as a whole; Chapter~\ref{ch:parameter_tuning} relies on them.
-The code was compiled with GCC~13.3.
-% TODO: FINUFFT commit hash.
+FINUFFT~\cite{finufftsoftware} was built from source in CMake's \texttt{Release} configuration, with DUCC~\cite{ducc} selected as the FFT backend (\texttt{FINUFFT\_USE\_DUCC0=ON}). FFTW is therefore not used anywhere in this thesis: every FFT, and every FFT plan, referred to in the following chapters is DUCC's. The code was compiled with GCC~13.3.
 
-Transforms were driven by the test programs that ship with FINUFFT (\texttt{perftest} and \texttt{spreadtestnd}), which time the stages of a transform with the library's own internal timers. Microbenchmarks of the FFT and of the spreading kernel in isolation used Google Benchmark~\cite{googlebenchmark}, and the parameter search of Chapter~\ref{ch:parameter_importance} used Optuna~\cite{optuna2019}, repeated with OpenTuner~\cite{ansel2014opentuner} to check that its result does not depend on the search method.
+Transforms were driven by the test programs that ship with FINUFFT (\texttt{perftest} and \texttt{spreadtestnd}), which time the stages of a transform with the library's own internal timers. Microbenchmarks of the FFT and of the spreading kernel in isolation used Google Benchmark~\cite{googlebenchmark}, and the parameter search of Chapter~\ref{ch:parameter_importance} used Optuna~\cite{optuna2019}.
 
-\subsection{Input and output configurations}
+The library was modified to expose the bin dimensions $b_x$, $b_y$ and $b_z$. In the released version they are compile-time constants (Table~\ref{tab:finufft_bins}), so changing them requires recompiling the library. For this thesis they were added as fields of the options structure \texttt{finufft\_opts}, which allows them to be set at run time like any other parameter. If they are not set, the library uses its default values. Chapters~\ref{ch:parameter_importance} and~\ref{ch:parameter_tuning} vary them through these options.
+
+Timers were also added inside the spreader that record, for each thread, the time spent in each step of a subproblem and the thread's total busy time, since the library's own timers report only the spreading stage as a whole; Chapter~\ref{ch:parameter_tuning} relies on them.
+
+\subsection{Benchmark Configurations}
 \label{sec:workload}
 
-The input data was generated randomly, because no data from real applications was available. The nonuniform points of real-world transforms are rarely distributed uniformly; more often, they are clustered in several regions. Uniformly random coordinates still provide a basic case of nonuniform sampling, but they may make the model developed in this thesis less accurate for clustered points.
+No data from real applications was available, so the measurements follow the approach that the FINUFFT developers use to test performance. Their benchmark script, \texttt{perftest/bench.py} in the FINUFFT repository~\cite{finufftsoftware}, defines the configurations listed in Table~\ref{tab:benchmark_configs}.
 
-The data consists of:
+All inputs of the three transform types (Section~\ref{sec:nufft}) are drawn at random from uniform distributions in the given precision: the coordinates of the $M$ points in all types, the $M$ strengths for types~1 and~3, the $N_1 N_2 N_3$ Fourier coefficients for type~2, and the $N_1 N_2 N_3$ target frequencies for type~3. For types~1 and~2, the modes also define the shape of the grid that the FFT is applied to. A type~3 transform determines this shape dynamically, so only the product of the sizes in the modes column matters. The tolerance $\varepsilon$ is the error relative to direct evaluation that the user accepts, and number of threads are the algorithm constraints.
 
-\begin{itemize}
-    \item $M = 2^{30}/32 = 33{,}554{,}432$ nonuniform points in 2D, in FP64;
-    \item coordinates drawn uniformly at random from $[-\pi, \pi)$ in each dimension;
-    \item complex strengths, with real and imaginary parts drawn uniformly at random from $[-1, 1)$.
-\end{itemize}
+Uniformly distributed points are a simplification. In real applications, the points are rarely spread evenly and are more often clustered in several regions. Uniform data still provides a basic case of nonuniform sampling, but the model developed in this thesis may be less accurate for clustered points.
 
-The reference transform applied to this data has the following configuration:
-
-\begin{itemize}
-    \item a type~1 transform in 2D, FP64;
-    \item $N_1 = N_2 = 5{,}793$ uniformly spaced Fourier modes per dimension;
-    \item point density $\rho = M/(N_1 N_2) \approx 1$;
-    \item requested tolerance $\varepsilon = 10^{-6}$.
-\end{itemize}
-
-\section{Call-Level Breakdown}
+% TODO: confirm against all_data.csv that configuration 5 ran (bench.py had an ntransf=0 bug in this case before 2026-03-06).
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{lllllll}
+        \toprule
+        \textbf{No.} & \textbf{Dim.} & \textbf{Precision} & \textbf{Modes} & \textbf{Points $M$} & \textbf{Tolerance $\varepsilon$} & \textbf{Threads} \\
+        \midrule
+        1 & 1D & FP32 & $10^4$ & $10^7$ & $10^{-4}$ & $1$ \\
+        2 & 1D & FP64 & $10^4$ & $10^7$ & $10^{-9}$ & $1$ \\
+        3 & 2D & FP32 & $320 \times 320$ & $10^7$ & $10^{-5}$ & $1$ \\
+        4 & 2D & FP64 & $320 \times 320$ & $10^7$ & $10^{-9}$ & $1$ \\
+        5 & 2D & FP32 & $320 \times 320$ & $10^7$ & $10^{-5}$ & $40$ \\
+        6 & 3D & FP64 & $192 \times 192 \times 128$ & $10^7$ & $10^{-7}$ & $40$ \\
+        7 & 3D & FP64 & $250 \times 250 \times 250$ & $10^2$ & $10^{-7}$ & $1$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Benchmark configurations.}
+    \label{tab:benchmark_configs}
+\end{table}
+\section{Runtime Breakdown of the Three Transform Calls}
 \label{sec:stage_breakdown}
 
-A FINUFFT transform is made of three calls, introduced in Section~\ref{sec:transform_structure}: \texttt{makeplan}, which precomputes kernel coefficients and creates the FFT plan; \texttt{setpts}, which sorts and preprocesses the nonuniform points; and \texttt{execute}, which performs the actual spreading, FFT, and deconvolution. Before deciding which configuration parameters deserve attention, it is useful to know how much of the total runtime each call typically accounts for, since a parameter that only affects a negligible call cannot meaningfully improve overall performance.
+A FINUFFT transform is made of three calls, introduced in Section~\ref{sec:transform_structure}: \texttt{makeplan}, which precomputes the kernel coefficients and creates the FFT plan; \texttt{setpts}, which sorts and preprocesses the nonuniform points; and \texttt{execute}, which performs the spreading, FFT and deconvolution. Before deciding which configuration parameters deserve attention, it is useful to know how much of the total runtime each call typically accounts for, since a parameter that only affects a negligible call cannot meaningfully improve overall performance.
 
-Using the benchmark configurations distributed with FINUFFT (covering a range of precisions, tolerances, dimensions, and both extremal values of $\sigma$), each call was timed and the three call durations were normalised so that they summed to one. Figure~\ref{fig:stage_breakdown} shows the resulting distribution, split by transform type. For type 1 and type 2 transforms, \texttt{execute} dominates, accounting for the large majority of the total time, while \texttt{setpts} contributes a smaller but non-negligible share and \texttt{makeplan} is close to zero in almost every case. Type 3 transforms show a markedly different balance: \texttt{setpts} and \texttt{execute} contribute comparable shares, reflecting the additional preprocessing type 3 transforms require to handle nonuniform points on both sides of the transform.
+Each of the seven benchmark configurations in Table~\ref{tab:benchmark_configs} was run for type~1 (Section~\ref{sec:type1}), type~2 (Section~\ref{sec:type2}) and type~3 (Section~\ref{sec:type3}) transforms, with the upsampling factors $\sigma = 1.25$ and $\sigma = 2$, which gives $42$ transforms in total. Figure~\ref{fig:stage_breakdown} shows how their runtime is distributed between the calls, split by transform type.
+
+For type~1 and type~2 transforms, \texttt{execute} accounts for the large majority of the total time, \texttt{setpts} contributes a smaller but non-negligible share, and \texttt{makeplan} is close to zero in almost every case. Type~3 transforms show a markedly different balance: the median share of \texttt{setpts} rises to about a third, reflecting the additional preprocessing that type~3 transforms require to handle nonuniform points on both sides of the transform.
+
 
 \begin{figure}[ht]
     \centering
@@ -92,7 +103,10 @@ Using the benchmark configurations distributed with FINUFFT (covering a range of
 \end{figure}
 
 
-The parameters of Section~\ref{sec:finufft_parameters} act in different calls (Table~\ref{tab:param_stages}). The upsampling factor is the only one that reaches all three. It fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold act only inside the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid.
+\section{Parameters Affecting Each Call}
+\label{sec:params_by_call}
+
+The parameters of Section~\ref{sec:finufft_parameters} have an impact on different calls (Table~\ref{tab:param_stages}). The upsampling factor is the only one that has an impact on all three calls. It fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold have an impact only on the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid.
 
 \begin{table}[ht]
     \centering
@@ -102,9 +116,13 @@ The parameters of Section~\ref{sec:finufft_parameters} act in different calls (T
         \textbf{Parameter} & \texttt{makeplan} & \texttt{setpts} & \texttt{execute} \\
         \midrule
         Upsampling factor $\sigma$ & kernel width, kernel coefficients, fine-grid size, FFT plan & number of bins & spreading work per point, FFT size \\
-        Max.\ subproblem size $S_{\max}$ & -- & -- & gather buffer and subgrid size \\
+        \midrule[0.03em]
+        Maximum subproblem size $S_{\max}$ & -- & -- & gather buffer and subgrid size \\
+        \midrule[0.03em]
         Sorting & -- & whether the points are sorted & locality of spreading \\
+        \midrule[0.03em]
         Atomic-update threshold & -- & -- & lock or atomics in the adding step \\
+        \midrule[0.03em]
         Bin dimensions $b_x$, $b_y$, $b_z$ & -- & number of bins, cost of sorting & locality of spreading, subgrid size \\
         \bottomrule
     \end{tabularx}
@@ -116,13 +134,30 @@ The parameters of Section~\ref{sec:finufft_parameters} act in different calls (T
 \section[Global Sensitivity Analysis]{Global Sensitivity Analysis}
 \label{sec:gp_sensitivity}
 
-Table~\ref{tab:param_stages} shows which calls each parameter acts on. The parameters have different non linear effects on performance: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. The parameters were therefore searched jointly, and the variance of the measured run time was attributed to each parameter and to their interactions afterwards. This section describes the search and the ranking it produced.
+This section examines whether tuning the parameters can improve performance significantly over the library defaults. The parameters cannot be tuned one at a time, because their effects on performance are nonlinear and depend on each other: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. All parameters were therefore searched jointly. The results of the search were then used to determine the relative importance of each parameter, from its contribution to the variance of the measured run time.
 
-\subsection{Gaussian-Process Optimisation}
+The search used a Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}. It covered the six parameters in Table~\ref{tab:search_ranges}, each sampled from the range given there. For each configuration, the optimiser ran the reference transform of Section~\ref{sec:workload} on all $40$ hardware threads and measured the total time of \texttt{setpts} and \texttt{execute}. The search ran for $300$ trials, each measuring one configuration.
 
-A Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}, searched the joint parameter space and determined the contribution of each configuration parameter. The search space included \texttt{spread\_max\_sp\_size} ($S_{\max}$), \texttt{spread\_sort}, \texttt{upsampfac}, \texttt{spread\_nthr\_atomic} and the two bin dimensions $b_x$ and $b_y$, sampled from the ranges given in Section~\ref{sec:problem_statement}. For each configuration, the optimizer ran the reference transform of Section~\ref{sec:workload} on all $40$ hardware threads and measured the total time of \texttt{setpts} and \texttt{execute}.
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{lll}
+        \toprule
+        \textbf{Parameter} & \textbf{Range} & \textbf{Sampling} \\
+        \midrule
+        Upsampling factor $\sigma$ & $1.25$ to $2.0$ & uniform \\
+        Maximum subproblem size $S_{\max}$ & $10^3$ to $M/n_{\mathrm{thr}} = 838{,}860$ & log-uniform \\
+        Sorting & off or on & categorical \\
+        Atomic-update threshold & $1$ or $100$ & categorical \\
+        Bin dimension $b_x$ & $4$ to $8{,}192$ & log-uniform \\
+        Bin dimension $b_y$ & $1$ to $2{,}048$ & log-uniform \\
+        \bottomrule
+    \end{tabular}
+    \caption{Search ranges of the parameters.}
+    \label{tab:search_ranges}
+\end{table}
 
-The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults; Table~\ref{tab:gp_best} lists the parameters of both. A single trial can be favoured by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2,000$ for the same transform.
+The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults, an improvement of $23.3\%$; Table~\ref{tab:gp_best} lists the parameters before and after the optimisation. A single trial can be favoured by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2,000$ for the same transform.
 
 Figure~\ref{fig:gp_histogram} shows the distribution of times across all completed trials on a logarithmic axis, with both configurations of Table~\ref{tab:gp_best} marked. Most trials lie within a factor of a few of the default, and a tail of slow configurations runs past the eight-second cap at which trials were stopped.
 
