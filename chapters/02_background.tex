@@ -187,10 +187,9 @@ used to order the output modes or restrict the call to spreading or
 interpolation alone, and do not by themselves change the amount of work.
 Diagnostic options (\texttt{debug}, \texttt{spread\_debug},
 \texttt{showwarn}) control logging and do not affect performance. The
-remaining options are performance-relevant. Besides the thread count
-\texttt{nthreads}, and \texttt{spread\_thread} and \texttt{maxbatchsize},
-which control how work is split across threads when several strength vectors
-share the same points ($n_{\mathrm{tr}} > 1$), they are
+remaining options are performance-relevant. Besides \texttt{spread\_thread} and
+\texttt{maxbatchsize}, which control how work is split across threads when
+several strength vectors share the same points ($n_{\mathrm{tr}} > 1$), they are
 (Table~\ref{tab:finufft_params}):
 \begin{itemize}
     \item The \emph{upsampling factor} $\sigma$ sets how much larger the fine
@@ -206,7 +205,9 @@ share the same points ($n_{\mathrm{tr}} > 1$), they are
     result of a finished subproblem back to the shared grid. Below this number
     of threads, the shared grid is protected by a lock. Above it, the write-back
     switches to a lock-free algorithm~\cite{herlihyshavit2012} built on atomic
-    compare-and-swap (CAS) instructions.
+    compare-and-swap (CAS) instructions;
+    \item The \emph{thread count} $n_{\mathrm{thr}}$ sets how many threads share
+    the work of sorting, spreading, the FFT and deconvolution.
 \end{itemize}
 
 \begin{table}[ht]
@@ -220,6 +221,7 @@ share the same points ($n_{\mathrm{tr}} > 1$), they are
         Maximum subproblem size $S_{\max}$ & \texttt{spread\_max\_sp\_size} & integer, $1$ to $M/n_{\mathrm{thr}}$ & $10^5$ in 2D and 3D, $10^4$ in 1D \\
         Sorting & \texttt{spread\_sort} & off, on, or heuristic choice & heuristic choice, which sorts inputs of realistic size \\
         Atomic-update threshold & \texttt{spread\_nthr\_atomic} & number of threads & $10$ \\
+        Thread count $n_{\mathrm{thr}}$ & \texttt{nthreads} & integer, $1$ to the number of threads & number of physical cores \\
         \bottomrule
     \end{tabularx}
     \caption{Performance-relevant configuration parameters of FINUFFT.}

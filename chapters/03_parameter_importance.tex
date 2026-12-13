@@ -77,8 +77,8 @@ Uniformly distributed points are a simplification. In real applications, the poi
         2 & 1D & FP64 & $10^4$ & $10^7$ & $10^{-9}$ & $1$ \\
         3 & 2D & FP32 & $320 \times 320$ & $10^7$ & $10^{-5}$ & $1$ \\
         4 & 2D & FP64 & $320 \times 320$ & $10^7$ & $10^{-9}$ & $1$ \\
-        5 & 2D & FP32 & $320 \times 320$ & $10^7$ & $10^{-5}$ & $40$ \\
-        6 & 3D & FP64 & $192 \times 192 \times 128$ & $10^7$ & $10^{-7}$ & $40$ \\
+        5 & 2D & FP32 & $320 \times 320$ & $10^7$ & $10^{-5}$ & $20$ \\
+        6 & 3D & FP64 & $192 \times 192 \times 128$ & $10^7$ & $10^{-7}$ & $20$ \\
         7 & 3D & FP64 & $250 \times 250 \times 250$ & $10^2$ & $10^{-7}$ & $1$ \\
         \bottomrule
     \end{tabular}
@@ -106,7 +106,7 @@ For type~1 and type~2 transforms, \texttt{execute} accounts for the large majori
 \section{Parameters Affecting Each Call}
 \label{sec:params_by_call}
 
-The parameters of Section~\ref{sec:finufft_parameters} have an impact on different calls (Table~\ref{tab:param_stages}). The upsampling factor is the only one that has an impact on all three calls. It fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold have an impact only on the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid.
+The parameters of Section~\ref{sec:finufft_parameters} have an impact on different calls (Table~\ref{tab:param_stages}). Only the upsampling factor and the thread count have an impact on all three calls. The upsampling factor fixes the kernel width and the fine grid in \texttt{makeplan}, changes the number of bins the points are sorted into in \texttt{setpts}, and sets both the spreading work per point and the size of the FFT in \texttt{execute}. Sorting and the bin dimensions decide how much work the sort in \texttt{setpts} does and, through the resulting order of the points, how scattered the points of each subproblem are when \texttt{execute} spreads them. The maximum subproblem size and the atomic-update threshold have an impact only on the spreading stage of \texttt{execute}: the first sets the size of each subproblem's gather buffer and subgrid, and the second only how the adding step writes to the shared grid. The thread count sets how many threads share the work in every call.
 
 \begin{table}[ht]
     \centering
@@ -123,6 +123,8 @@ The parameters of Section~\ref{sec:finufft_parameters} have an impact on differe
         \midrule[0.03em]
         Atomic-update threshold & -- & -- & lock or atomics in the adding step \\
         \midrule[0.03em]
+        Thread count $n_{\mathrm{thr}}$ & parallel kernel Fourier series computation & sorting parallelisation & spreading, FFT and deconvolution parallelisation \\
+        \midrule[0.03em]
         Bin dimensions $b_x$, $b_y$, $b_z$ & -- & number of bins, cost of sorting & locality of spreading, subgrid size \\
         \bottomrule
     \end{tabularx}
@@ -134,9 +136,23 @@ The parameters of Section~\ref{sec:finufft_parameters} have an impact on differe
 \section[Global Sensitivity Analysis]{Global Sensitivity Analysis}
 \label{sec:gp_sensitivity}
 
-This section examines whether tuning the parameters can improve performance significantly over the library defaults. The parameters cannot be tuned one at a time, because their effects on performance are nonlinear and depend on each other: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. All parameters were therefore searched jointly. The results of the search were then used to determine the relative importance of each parameter, from its contribution to the variance of the measured run time.
+This section examines whether tuning the parameters can improve performance significantly over the library defaults. The parameters cannot be tuned one at a time, because their effects on performance are nonlinear and depend on each other: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. All parameters except the thread count were therefore searched jointly. The results of the search were then used to determine the relative importance of each parameter, from its contribution to the variance of the measured run time.
 
-The search used a Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}. It covered the six parameters in Table~\ref{tab:search_ranges}, each sampled from the range given there. For each configuration, the optimiser ran the reference transform of Section~\ref{sec:workload} on all $40$ hardware threads and measured the total time of \texttt{setpts} and \texttt{execute}. The search ran for $300$ trials, each measuring one configuration.
+The search used a Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}. It covered the six parameters in Table~\ref{tab:search_ranges}, each sampled from the range given there. The thread count was fixed at $20$, one thread per physical core, to reduce the search space. These parameters were used to run the reference workload given in Table~\ref{tab:reference_transform}, which has about one point per mode. The measured time is the total of \texttt{setpts} and \texttt{execute}. The search ran for $300$ trials, each measuring one configuration.
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{lllllll}
+        \toprule
+        \textbf{Type} & \textbf{Dim.} & \textbf{Precision} & \textbf{Modes} & \textbf{Points $M$} & \textbf{Tolerance $\varepsilon$} & \textbf{Threads} \\
+        \midrule
+        1 & 2D & FP64 & $5{,}793 \times 5{,}793$ & $33{,}554{,}432$ & $10^{-6}$ & $20$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Reference workload.}
+    \label{tab:reference_transform}
+\end{table}
 
 \begin{table}[ht]
     \centering
@@ -196,19 +212,19 @@ To quantify the relative contribution of each parameter, functional ANOVA (fANOV
 
 The fANOVA percentages are estimates of how sensitive the execution time is to each parameter, not of how much each parameter can improve it. A parameter scores highly when poor choices of it are expensive, since the variance across the search space is dominated by the worst configurations, and the score says nothing about the headroom left above the library default. A low score is therefore not evidence of irrelevance: $S_{\max}$ scores low here, yet Chapter~\ref{ch:parameter_tuning} shows that it has a substantial effect on the spreading stage.
 
-\section{Spreading Is Memory Bound}
+\section{Spreading is Memory Bound}
 \label{sec:memory_bound}
 
-To find out what limits the spreading stage, the reference transform (Section~\ref{sec:workload}) was run with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads, and two quantities were recorded over the spreading loop alone. The first is the traffic between the processor and main memory, read from the memory controllers' own counters of 64-byte line reads and writes; divided by the wall time of the loop it gives the DRAM bandwidth the stage consumes. The second is the number of instructions the threads retire per cycle (IPC), read from each thread's core counters around the gathering, spreading kernel evaluation and adding steps. Multiplied by the thread count, IPC becomes the instruction throughput of the whole processor. Each point is the median of three runs. Figure~\ref{fig:memory_bound} shows both quantities.
+To find out whether spreading is compute bound or memory bound, the reference workload (Table~\ref{tab:reference_transform}) was run with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads, and the traffic between the processor and main memory was recorded over the spreading loop alone, using the memory controllers' own counters of 64-byte line reads and writes. Divided by the wall time of the loop, this traffic gives the DRAM bandwidth the stage consumes, shown in Figure~\ref{fig:memory_bound}. Each point is the median of three runs.
 
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.85\textwidth]{figures/memory_bound/scaling.pdf}
-    \caption{DRAM bandwidth and summed IPC of spreading against thread count.}
+    \caption{DRAM bandwidth of spreading against thread count.}
     \label{fig:memory_bound}
 \end{figure}
 
-Figure~\ref{fig:memory_bound} shows that spreading scales almost linearly up to four threads. Beyond that it falls below linear scaling, and above ten threads its DRAM bandwidth saturates at about $30$\,GB/s, as the roofline model~\cite{williams2009roofline} predicts for a bandwidth-bound kernel. Between ten and twelve threads spreading becomes slower still. At that point the adding step switches from a critical section to a lock-free algorithm~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, which guarantees system-wide progress regardless of how the threads are scheduled, but executes more instructions for every grid cell it updates.
+The speed of spreading scales almost linearly up to four threads. Beyond that it falls below linear scaling, and above ten threads the DRAM bandwidth saturates at about $30$\,GB/s (Figure~\ref{fig:memory_bound}), as the roofline model~\cite{williams2009roofline} predicts for a bandwidth-bound kernel. Between ten and twelve threads spreading becomes slower still. At that point the adding step switches from a critical section to a lock-free algorithm~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, which guarantees system-wide progress regardless of how the threads are scheduled, but executes more instructions for every grid cell it updates.
 
 Above about twelve threads, therefore, the spreading stage is memory bound: its time is set by how much data it moves between the processor and main memory, not by how many instructions it executes. The amount moved is not a fixed property of the transform. It grew from $4.0$ to $8.2$ lines per nonuniform point between one and twenty threads, because the share of the L3 cache available to each thread shrinks as threads are added. It also depends on how the configuration lays out the work. The subproblem size $S_{\max}$ fixes how large each subgrid and gather buffer is, and so whether they stay in cache. The bin dimensions fix the order of the points, and $\sigma$ fixes the size of the fine grid and the width of the kernel. Improving spreading on a machine whose cores are all in use therefore requires understanding how each of these parameters affects the memory demand of the stage.
 
@@ -221,7 +237,7 @@ Three of the performance-relevant parameters of Section~\ref{sec:finufft_paramet
 
 \emph{Sorting.} Sorting accounts for $99.5\%$ of the variance in the search (Figure~\ref{fig:importance}), and always in the same direction: without it, consecutive points land far apart on the fine grid, each subgrid spans most of the grid, and spreading spills to main memory. Its cost in \texttt{setpts} is linear in the number of points and is repaid many times over in \texttt{execute}. Sorting is therefore always enabled.
 
-\emph{Atomic-update threshold.} The threshold only selects how the adding step writes to the shared grid: under a lock below it and with atomic updates above it. A lock is faster on few threads, where it is rarely contended while atomics pay on every cell written, and atomics are faster on many threads, where the lock keeps all but one thread idle. Measured on the reference transform, the two break even between $10$ and $16$ threads, which is close to where the default threshold of $10$ already places the switch. With the thread count fixed at $20$, every threshold below $20$ selects atomic updates, so its variation changes nothing, and the search confirms that it has no measurable effect on the run time (Figure~\ref{fig:importance}). The threshold is left at its default.
+\emph{Atomic-update threshold.} The threshold only selects how the adding step writes to the shared grid: under a lock below it and with atomic updates above it. A lock is faster on few threads, where it is rarely contended while atomics pay on every cell written, and atomics are faster on many threads, where the lock keeps all but one thread idle. Measured on the reference workload, the two break even between $10$ and $16$ threads, which is close to where the default threshold of $10$ already places the switch. With the thread count fixed at $20$, every threshold below $20$ selects atomic updates, so its variation changes nothing, and the search confirms that it has no measurable effect on the run time (Figure~\ref{fig:importance}). The threshold is left at its default.
 
 \subsection{The Same Parameters on the GPU}
 \label{sec:eliminated_gpu}
