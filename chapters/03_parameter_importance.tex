@@ -1,7 +1,7 @@
 \chapter{Parameter Analysis \& Reduction}
 \label{ch:parameter_importance}
 
-This chapter provides analysis of FINUFFT's configuration parameters and then reduces them only to ones worth modelling, to answer the first research question. A parameter is not modeled when its defalut value provieds the best result, or when varying it influences performance insignificantly.
+This chapter provides analysis of FINUFFT's configuration parameters and then reduces them only to ones worth modeling, to answer the first research question. A parameter is not modeled when its defalut value provieds the best result, or when varying it influences performance insignificantly.
 
 The chapter first describes the target machine used for all experiments in this thesis, then presents function calls that are required to make different transforms and measures their time, then presents some experiments with joint search over all parameter space to determine if better than default parameter combinations provide significant benefits and calculates their statistical importance in this search, and finally determines what limits the spreading stage when all cores are in use. 
 
@@ -123,7 +123,7 @@ The parameters of Section~\ref{sec:finufft_parameters} have an impact on differe
         \midrule[0.03em]
         Atomic-update threshold & -- & -- & lock or atomics in the adding step \\
         \midrule[0.03em]
-        Thread count $n_{\mathrm{thr}}$ & parallel kernel Fourier series computation & sorting parallelisation & spreading, FFT and deconvolution parallelisation \\
+        Thread count $n_{\mathrm{thr}}$ & parallel kernel Fourier series computation & sorting parallelization & spreading, FFT and deconvolution parallelization \\
         \midrule[0.03em]
         Bin dimensions $b_x$, $b_y$, $b_z$ & -- & number of bins, cost of sorting & locality of spreading, subgrid size \\
         \bottomrule
@@ -138,7 +138,7 @@ The parameters of Section~\ref{sec:finufft_parameters} have an impact on differe
 
 This section examines whether tuning the parameters can improve performance significantly over the library defaults. The parameters cannot be tuned one at a time, because their effects on performance are nonlinear and depend on each other: the upsampling factor changes the size of the fine grid that the bins divide, and the bin dimensions change how far apart the points of a subproblem lie, and so how large a subgrid a given $S_{\max}$ produces. All parameters except the thread count were therefore searched jointly. The results of the search were then used to determine the relative importance of each parameter, from its contribution to the variance of the measured run time.
 
-The search used a Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}. It covered the six parameters in Table~\ref{tab:search_ranges}, each sampled from the range given there. The thread count was fixed at $20$, one thread per physical core, to reduce the search space. These parameters were used to run the reference workload given in Table~\ref{tab:reference_transform}, which has about one point per mode. The measured time is the total of \texttt{setpts} and \texttt{execute}. The search ran for $300$ trials, each measuring one configuration.
+The search used a Gaussian-process-based Bayesian optimizer~\cite{rasmussen2006,snoek2012}, as implemented in Optuna~\cite{optuna2019}. It covered the six parameters in Table~\ref{tab:search_ranges}, each sampled from the range given there. The thread count was fixed at $20$, one thread per physical core, to reduce the search space. These parameters were used to run the reference workload given in Table~\ref{tab:reference_transform}, which has about one point per mode. The measured time is the total of \texttt{setpts} and \texttt{execute}. The search ran for $300$ trials, each measuring one configuration.
 
 \begin{table}[ht]
     \centering
@@ -173,7 +173,7 @@ The search used a Gaussian-process-based Bayesian optimiser~\cite{rasmussen2006,
     \label{tab:search_ranges}
 \end{table}
 
-The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults, an improvement of $23.3\%$; Table~\ref{tab:gp_best} lists the parameters before and after the optimisation. A single trial can be favoured by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2,000$ for the same transform.
+The best configuration found completed the transform in $1.643$\,s, against $2.142$\,s for the library defaults, an improvement of $23.3\%$; Table~\ref{tab:gp_best} lists the parameters before and after the optimization. A single trial can be favored by noise, so both configurations were re-measured three times each on the same node, which gave the same result. The best configuration agrees with the defaults on $\sigma$ and on sorting, and both use atomic updates at this thread count, so the whole of the margin comes from the remaining two parameters: the subproblem size and the bin dimensions. The subproblem size the search settles on agrees with the sweep of Chapter~\ref{ch:parameter_tuning}, which places the minimum of the spreading stage at $S_{\max} \approx 2,000$ for the same transform.
 
 Figure~\ref{fig:gp_histogram} shows the distribution of times across all completed trials on a logarithmic axis, with both configurations of Table~\ref{tab:gp_best} marked. Most trials lie within a factor of a few of the default, and a tail of slow configurations runs past the eight-second cap at which trials were stopped.
 
@@ -201,7 +201,7 @@ Figure~\ref{fig:gp_histogram} shows the distribution of times across all complet
     \label{fig:gp_histogram}
 \end{figure}
 
-To quantify the relative contribution of each parameter, functional ANOVA (fANOVA) importance scores~\cite{hutter2014fanova} were computed from the completed trials. Figure~\ref{fig:importance} shows the result in two panels. Over all trials \texttt{spread\_sort} accounts for $99.5\%$ of the variance in execution time, because leaving the points unsorted maximises DRAM traffic during \texttt{execute} and makes the transform extremely slow. Conditioning on the trials with sorting enabled ranks the remaining parameters as follows. \texttt{upsampfac} is the most significant, because it affects both the FFT and the spreading stage. The two bin dimensions and \texttt{spread\_max\_sp\_size} contribute less, as they affect only the spreading stage (Chapter~\ref{ch:sigma_selection}), and \texttt{spread\_nthr\_atomic} remains insignificant for this transform. 
+To quantify the relative contribution of each parameter, functional ANOVA (fANOVA) importance scores~\cite{hutter2014fanova} were computed from the completed trials. Figure~\ref{fig:importance} shows the result in two panels. Over all trials \texttt{spread\_sort} accounts for $99.5\%$ of the variance in execution time, because leaving the points unsorted maximizes DRAM traffic during \texttt{execute} and makes the transform extremely slow. Conditioning on the trials with sorting enabled ranks the remaining parameters as follows. \texttt{upsampfac} is the most significant, because it affects both the FFT and the spreading stage. The two bin dimensions and \texttt{spread\_max\_sp\_size} contribute less, as they affect only the spreading stage (Chapter~\ref{ch:sigma_selection}), and \texttt{spread\_nthr\_atomic} remains insignificant for this transform. 
 
 \begin{figure}[ht]
     \centering
@@ -215,25 +215,40 @@ The fANOVA percentages are estimates of how sensitive the execution time is to e
 \section{Spreading is Memory Bound}
 \label{sec:memory_bound}
 
-To find out whether spreading is compute bound or memory bound, the reference workload (Table~\ref{tab:reference_transform}) was run with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads, and the traffic between the processor and main memory was recorded over the spreading loop alone, using the memory controllers' own counters of 64-byte line reads and writes. Divided by the wall time of the loop, this traffic gives the DRAM bandwidth the stage consumes, shown in Figure~\ref{fig:memory_bound}. Each point is the median of three runs.
+To find out whether spreading is compute bound or memory bound, we measured the DRAM bandwidth it consumes at different thread counts. We ran the reference workload (Table~\ref{tab:reference_transform}) with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads. To determine the memory bandwidth, we counted the 64-byte line reads and writes of the memory controllers during the spreading loop with \texttt{perf}, multiplied the count by the line size and divided it by the wall time of the loop. Figure~\ref{fig:memory_bound} shows the median of three runs for each thread count.
 
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.85\textwidth]{figures/memory_bound/scaling.pdf}
-    \caption{DRAM bandwidth of spreading against thread count.}
+    \caption{Measured and modeled DRAM bandwidth of spreading against thread count.}
     \label{fig:memory_bound}
 \end{figure}
 
-The speed of spreading scales almost linearly up to four threads. Beyond that it falls below linear scaling, and above ten threads the DRAM bandwidth saturates at about $30$\,GB/s (Figure~\ref{fig:memory_bound}), as the roofline model~\cite{williams2009roofline} predicts for a bandwidth-bound kernel. Between ten and twelve threads spreading becomes slower still. At that point the adding step switches from a critical section to a lock-free algorithm~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, which guarantees system-wide progress regardless of how the threads are scheduled, but executes more instructions for every grid cell it updates.
+We compare the measured bandwidth with theoretical bounds. According to the roofline model of Williams et al.~\cite{williams2009roofline}, a workload is limited by one of two bounds. The first is the maximum theoretical bandwidth, which limits memory-bound workloads and is $38.4$\,GB/s on the test platform (Section~\ref{sec:platform}). The second limits compute-bound workloads: it is the bandwidth spreading would demand if the cores executed its fused multiply--add (FMA) instructions at their peak rate. We plot it as the modeled bandwidth.
 
-Above about twelve threads, therefore, the spreading stage is memory bound: its time is set by how much data it moves between the processor and main memory, not by how many instructions it executes. The amount moved is not a fixed property of the transform. It grew from $4.0$ to $8.2$ lines per nonuniform point between one and twenty threads, because the share of the L3 cache available to each thread shrinks as threads are added. It also depends on how the configuration lays out the work. The subproblem size $S_{\max}$ fixes how large each subgrid and gather buffer is, and so whether they stay in cache. The bin dimensions fix the order of the points, and $\sigma$ fixes the size of the fine grid and the width of the kernel. Improving spreading on a machine whose cores are all in use therefore requires understanding how each of these parameters affects the memory demand of the stage.
+We determine the modeled bandwidth in three steps, without using any measured time. First, we count the FMA instructions that spreading requires with the model of Table~\ref{tab:spread_steps}, which gives $94$ FMA instructions per nonuniform point for the reference workload. We count only this type because Section~\ref{sec:spreading_overheads} shows that the inner loop dominates the cost of the spreading kernel evaluation, and all floating-point arithmetic of the inner loop is FMA instructions. 
+
+Second, we convert the instructions into time. According to the instruction tables of Fog~\cite{fogtables}, a core of the test platform executes two FMA instructions per cycle, which gives $c = 94/2 = 47$ cycles per point. With $M$ points divided among $n$ threads, each on its own core with the base frequency $f = 2.2$\,GHz, the total time of the FMA instructions is
+\begin{equation}
+    t(n) = \frac{M c}{n f}.
+    \label{eq:modeled_time}
+\end{equation}
+
+Third, we take the memory demand from the model of Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, which gives the number of cache lines that spreading reads and writes per point. With $64$ bytes per cache line, this is a memory demand of $T$ bytes per point. Dividing the memory demand of all points by the total time gives the modeled bandwidth
+\begin{equation}
+    B(n) = \frac{M T}{t(n)}.
+    \label{eq:modeled_bandwidth}
+\end{equation}
+It reaches the maximum theoretical bandwidth between two and three threads, where the line ends. From there on, cores running at their peak rate would demand more data than the memory can deliver.
+
+The measured bandwidth grows more slowly than the modeled one, because the cores also execute the instructions that the model leaves out and do not reach their peak rate in practice, so the memory becomes the limit only at a higher thread count. The speed of spreading scales almost linearly up to four threads and falls below linear scaling beyond that. Between ten and twelve threads spreading even becomes slower. At that point the adding step switches from a critical section to a lock-free algorithm. According to Herlihy and Shavit~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, such an algorithm guarantees system-wide progress regardless of how the threads are scheduled, but here it executes more instructions for every grid cell it updates. Above twelve threads the bandwidth levels off at about $30$\,GB/s, as the roofline model predicts for a memory-bound workload. This is $79\%$ of the theoretical maximum. According to the measurements of Alappat et al.~\cite{alappat2020benchmarks}, a simple memory-bound vector kernel, $w = \alpha x + y$, reaches a similar $80\%$ on a processor of the same generation.
 
 \section{Eliminated Parameters}
 \label{sec:eliminated_params}
 
-Three of the performance-relevant parameters of Section~\ref{sec:finufft_parameters} have a setting that is best for every transform of realistic size, so they are fixed in the rest of this thesis rather than analysed further.
+Three of the performance-relevant parameters of Section~\ref{sec:finufft_parameters} have a setting that is best for every transform of realistic size, so they are fixed in the rest of this thesis rather than analyzed further.
 
-\emph{Thread count.} Every stage of \texttt{execute} and the sort in \texttt{setpts} are parallelised, so a transform large enough to give each thread several subproblems runs fastest with one thread on every physical core. Fewer threads pay off only for transforms so small that the cost of starting and synchronising the threads outweighs the work they share. A second hardware thread per core adds no performance, since the two threads only compete for the resources of one core. \texttt{nthreads} is therefore set to the number of physical cores, $20$ on the machine of Section~\ref{sec:platform}.
+\emph{Thread count.} Every stage of \texttt{execute} and the sort in \texttt{setpts} are parallelized, so a transform large enough to give each thread several subproblems runs fastest with one thread on every physical core. Fewer threads pay off only for transforms so small that the cost of starting and synchronizing the threads outweighs the work they share. A second hardware thread per core adds no performance, since the two threads only compete for the resources of one core. \texttt{nthreads} is therefore set to the number of physical cores, $20$ on the machine of Section~\ref{sec:platform}.
 
 \emph{Sorting.} Sorting accounts for $99.5\%$ of the variance in the search (Figure~\ref{fig:importance}), and always in the same direction: without it, consecutive points land far apart on the fine grid, each subgrid spans most of the grid, and spreading spills to main memory. Its cost in \texttt{setpts} is linear in the number of points and is repaid many times over in \texttt{execute}. Sorting is therefore always enabled.
 

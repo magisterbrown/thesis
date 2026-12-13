@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot the sigma sweep: measured cpu time against the modelled spreading cost.
+"""Plot the sigma sweep: measured cpu time against the modeled spreading cost.
 
 Data: sigma_sweep_xeon_1thread.csv, produced by perftest/sigma_sweep on the Xeon
 E5-2698 v4 of Section 3.1 (built there with -march=native, AVX2), SINGLE-THREADED
@@ -14,7 +14,7 @@ The earlier sweep, sigma_sweep_1thread.csv, was taken on an Ice Lake node and,
 despite its name, ran the 3D and one 2D configuration on all threads; it is
 kept for reference only.
 
-The `complexity` column is finufft's own modelled spreading cost,
+The `complexity` column is finufft's own modeled spreading cost,
 nj * (2*nspread + padding) * (2*nspread)^(dim-1), taken from the benchmark's
 counters (see FINUFFT_PLAN_T::get_complexity). It counts spreading only and has
 no FFT term, so it is plotted on its own axis against measured time rather than
@@ -76,8 +76,8 @@ def grid_label(config: str, dim: int) -> str:
 
 
 def twin_panel(ax, pts: list, title: str, legend: bool = False, fs: float = 1.0):
-    """Measured cpu time on the left axis, modelled complexity on a twin axis
-    at the right, each axis labelled in its series' colour."""
+    """Measured cpu time on the left axis, modeled complexity on a twin axis
+    at the right, each axis labeled in its series' colour."""
     xs = [p["upsampfac"] for p in pts]
 
     l1, = ax.plot(xs, [p["cpu_time_ns"] / 1e6 for p in pts], "-o", lw=1.6*fs,
@@ -89,7 +89,7 @@ def twin_panel(ax, pts: list, title: str, legend: bool = False, fs: float = 1.0)
     rax = ax.twinx()
     l2, = rax.plot(xs, [p["complexity"] for p in pts], "-s", lw=1.6*fs, ms=3.5*fs,
                    color=CPLX_COLOR, label="Complexity", zorder=2)
-    rax.set_ylabel("Modelled complexity [ops]", color=CPLX_COLOR, fontsize=9*fs)
+    rax.set_ylabel("Modeled complexity [ops]", color=CPLX_COLOR, fontsize=9*fs)
     rax.tick_params(axis="y", colors=CPLX_COLOR, labelsize=8*fs)
 
     ax.set_title(title, fontsize=9*fs)

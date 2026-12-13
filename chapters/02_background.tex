@@ -7,10 +7,10 @@ starts from the Fourier transform and its discrete counterpart, explains how
 the fast Fourier transform reduces the cost of the latter, and describes how
 the nonuniform fast Fourier transform extends it to irregularly sampled data.
 It then introduces FINUFFT: how it structures a transform, how its spreading
-stage is organised, and which configuration parameters it exposes. After the
+stage is organized, and which configuration parameters it exposes. After the
 sources of error that limit the accuracy of a NUFFT, it reviews how FFT and NUFFT
-libraries select their parameters and organise spreading, and how their
-performance can be characterised, and closes with what existing work leaves
+libraries select their parameters and organize spreading, and how their
+performance can be characterized, and closes with what existing work leaves
 open.
 
 \section{Fourier Transform}
@@ -28,7 +28,7 @@ every point $x$.
 \section{Discrete Fourier Transform}
 \label{sec:dft}
 
-Most signals that are analysed in practice are produced by an unknown function
+Most signals that are analyzed in practice are produced by an unknown function
 and are available only as samples. The frequency content of $N$ equally spaced samples $c_0, \dots, c_{N-1}$ is given by the Discrete Fourier Transform (DFT), which measures how well each frequency of interest matches the samples, as defined in Equation~\eqref{eq:dft}.
 \begin{equation}
     f_k = \sum_{j=0}^{N-1} c_j\, e^{-2\pi i\, jk/N}, \qquad k = 0, \dots, N-1
@@ -119,8 +119,8 @@ transform.
 FINUFFT~\cite{barnett2019,finufftsoftware} is a NUFFT library developed at the
 Flatiron Institute. It implements every stage of the transform except the FFT
 itself, for which it uses an external backend, currently either
-FFTW~\cite{frigo2005} or DUCC~\cite{ducc}. Its stages are parallelised with
-multiple threads and use vectorised (SIMD) loops.
+FFTW~\cite{frigo2005} or DUCC~\cite{ducc}. Its stages are parallelized with
+multiple threads and use vectorized (SIMD) loops.
 
 \subsection{Structure of a Transform}
 \label{sec:transform_structure}
@@ -180,7 +180,7 @@ respond to the spreader's parameters in different, often opposing, directions.
 \subsection{Configuration Parameters}
 \label{sec:finufft_parameters}
 
-FINUFFT exposes its tunable behaviour through a single options structure,
+FINUFFT exposes its tunable behavior through a single options structure,
 \texttt{finufft\_opts}. Its fields fall into three groups. Data-handling
 options (\texttt{modeord}, \texttt{spreadinterponly}) change the convention
 used to order the output modes or restrict the call to spreading or
@@ -261,7 +261,7 @@ follows.
 \subsection{FFT Backend}
 \label{sec:related_ducc}
 
-FINUFFT can be built against FFTW, but in this thesis it uses the DUCC library~\cite{ducc} as its FFT backend. DUCC derives its central algorithms from FFTPACK~\cite{fftpack}. The textbook radix-2 FFT~\cite{cooley1965} requires the length to be a power of two. FFTPACK instead factorises the length, $N = p_1 p_2 \cdots p_k$, and makes one pass over the data for each factor. This mixed-radix approach handles any length, but a pass for a factor $p$ costs roughly $p$ operations per element, so large prime factors are expensive. DUCC handles them with Bluestein's algorithm~\cite{bluestein1970}, which keeps the cost at $\mathcal{O}(N \log N)$ for every length. A length with a large prime factor is nevertheless several times slower than a nearby length built from small primes. This is why FINUFFT rounds each fine-grid length up to the next even product of $2$, $3$ and $5$.
+FINUFFT can be built against FFTW, but in this thesis it uses the DUCC library~\cite{ducc} as its FFT backend. DUCC derives its central algorithms from FFTPACK~\cite{fftpack}. The textbook radix-2 FFT~\cite{cooley1965} requires the length to be a power of two. FFTPACK instead factorizes the length, $N = p_1 p_2 \cdots p_k$, and makes one pass over the data for each factor. This mixed-radix approach handles any length, but a pass for a factor $p$ costs roughly $p$ operations per element, so large prime factors are expensive. DUCC handles them with Bluestein's algorithm~\cite{bluestein1970}, which keeps the cost at $\mathcal{O}(N \log N)$ for every length. A length with a large prime factor is nevertheless several times slower than a nearby length built from small primes. This is why FINUFFT rounds each fine-grid length up to the next even product of $2$, $3$ and $5$.
 
 \section{Sources of Error}
 \label{sec:nufft_error}
@@ -269,7 +269,7 @@ FINUFFT can be built against FFTW, but in this thesis it uses the DUCC library~\
 Since every NUFFT only approximates the NUDFT, its error has to be bounded.
 Dutt and Rokhlin~\cite{dutt1993} gave the first rigorous analysis of this
 error, for a Gaussian kernel. For FINUFFT, Barnett et
-al.~\cite{barnett2019,barnett2021aliasing} analyse the \emph{kernel error}:
+al.~\cite{barnett2019,barnett2021aliasing} analyze the \emph{kernel error}:
 the information lost when the nonuniform points are spread onto the uniform
 grid. It has two components.
 
@@ -315,7 +315,7 @@ is therefore set by the $w^d$ cells each point is spread into. The kernel width
 shrinks as $\sigma$ grows (Figure~\ref{fig:kernel_vs_sigma}), which makes
 spreading cheaper, but the fine grid grows, which makes the FFT more expensive.
 For a given problem size, dimension and tolerance there is therefore a value of
-$\sigma$ that minimises the total cost of the transform, and
+$\sigma$ that minimizes the total cost of the transform, and
 Chapter~\ref{ch:sigma_selection} models this trade-off.
 
 \begin{figure}[ht]
@@ -345,7 +345,7 @@ finite precision causes a further error, referred to here as the \emph{phase
 error}: a slightly wrong coordinate $x_j$ gives a slightly wrong phase
 $k x_j$, and the error grows with the frequency $k$.
 
-In summary, the kernel error is the dominant and best-analysed source of
+In summary, the kernel error is the dominant and best-analyzed source of
 error, while the contributions of the other sources stem from machine
 precision and have to be measured experimentally.
 
@@ -354,21 +354,21 @@ precision and have to be measured experimentally.
 
 FFT and NUFFT libraries choose their configuration in one of two ways. Planner-based libraries measure. FFTW~\cite{frigo2005} times candidate plans on the machine it runs on and keeps the fastest, so its choice adapts to the hardware. gNUFFTW~\cite{ou2017}, the closest prior work on NUFFT configuration, applies the same approach to NUFFTs on GPUs. Both pay a planning time that can far exceed the time of a single transform, which is repaid only when a plan is reused many times. NFFT3~\cite{keiner2009}, a widely used CPU library, takes the opposite approach: when the user sets nothing, fixed defaults apply. NFFT3 exposes many of its parameters, but it leaves the trade-offs between them to the user.
 
-gNUFFTW searches the family of pairs of upsampling factor and kernel width described in Section~\ref{sec:nufft_error}, and its findings show how much the choice matters. It tunes the oversampling ratio $\alpha$ and the kernel width $W$, which correspond to $\sigma$ and $w$ here. A tuned ratio improved performance by up to an order of magnitude over the fixed ratios $1.125$ and $2$. The best ratio depended on how the run time was split between spreading and the FFT: it was close to $2$ when spreading dominated, and fell as spreading became cheaper. gNUFFTW traces this split to how strongly the data are undersampled: the fewer nonuniform samples there are per grid point, the smaller the share of spreading in the run time. In the terms of this thesis, this corresponds to the point density $\rho$, so gNUFFTW's finding is that the best upsampling factor falls with density, the trade-off that Chapter~\ref{ch:sigma_selection} models. gNUFFTW, however, locates this optimum by search rather than by modelling.
+gNUFFTW searches the family of pairs of upsampling factor and kernel width described in Section~\ref{sec:nufft_error}, and its findings show how much the choice matters. It tunes the oversampling ratio $\alpha$ and the kernel width $W$, which correspond to $\sigma$ and $w$ here. A tuned ratio improved performance by up to an order of magnitude over the fixed ratios $1.125$ and $2$. The best ratio depended on how the run time was split between spreading and the FFT: it was close to $2$ when spreading dominated, and fell as spreading became cheaper. gNUFFTW traces this split to how strongly the data are undersampled: the fewer nonuniform samples there are per grid point, the smaller the share of spreading in the run time. In the terms of this thesis, this corresponds to the point density $\rho$, so gNUFFTW's finding is that the best upsampling factor falls with density, the trade-off that Chapter~\ref{ch:sigma_selection} models. gNUFFTW, however, locates this optimum by search rather than by modeling.
 
 \section{Spreading Parameters in Other NUFFT Implementations}
 \label{sec:related_libraries}
 
-NUFFT implementations organise spreading around two units: a sorting unit that groups nearby points, and a work unit that sets number of points one processor spreads into a private grid slice. They differ in whether the two units are the same. In gpuNUFFT~\cite{knoll2014gpunufft}, one of the implementations gNUFFTW chooses among, a single unit called the sector plays both roles. A sector is a cube of the fine grid: samples are sorted by sector, and each sector is spread by one processor into shared memory. The sector width therefore fixes both the sort granularity and the size of the region each processor writes. FINUFFT, in contrast, separates the two roles (Section~\ref{sec:spreading_stage}). Its bins only group the points, and a subproblem is a run of up to $S_{\max}$ sorted points, possibly spanning many bins, that one thread spreads into a private grid slice called a subgrid. The size of a subgrid therefore depends on both the bin dimensions and $S_{\max}$.
+NUFFT implementations organize spreading around two units: a sorting unit that groups nearby points, and a work unit that sets number of points one processor spreads into a private grid slice. They differ in whether the two units are the same. In gpuNUFFT~\cite{knoll2014gpunufft}, one of the implementations gNUFFTW chooses among, a single unit called the sector plays both roles. A sector is a cube of the fine grid: samples are sorted by sector, and each sector is spread by one processor into shared memory. The sector width therefore fixes both the sort granularity and the size of the region each processor writes. FINUFFT, in contrast, separates the two roles (Section~\ref{sec:spreading_stage}). Its bins only group the points, and a subproblem is a run of up to $S_{\max}$ sorted points, possibly spanning many bins, that one thread spreads into a private grid slice called a subgrid. The size of a subgrid therefore depends on both the bin dimensions and $S_{\max}$.
 
 cuFINUFFT~\cite{shih2021}, the GPU counterpart of FINUFFT, keeps this separation, with a limit on the points per subproblem that plays the role of $S_{\max}$. The parameters studied in Chapter~\ref{ch:sigma_selection} therefore have direct counterparts on the GPU. The constraint on them differs, however. On the GPU the padded subgrid must fit in shared memory, which sets a hard limit on the bin dimensions. On the CPU, a working set that spills from a cache is only slower. Despite their effect on performance, these structural parameters have received little attention. gNUFFTW keeps the sector width at the recommended value of $8$ and leaves it out of its search. In the released FINUFFT, the bin dimensions are compile-time constants that cannot be changed at all.
 
-\section{Performance Characterisation Techniques}
+\section{Performance Characterization Techniques}
 \label{sec:related_perf}
 
 Explaining why a configuration is fast requires seeing where the time goes, and hardware performance counters make this possible. The counters~\cite{intelsdm} are a small set of processor registers that count events, such as cache misses, as a program runs. Which events are available varies between processors, and not all of them are accurate, so they must be chosen with care. The operating system saves and restores the counters as threads are scheduled, which allows counts to be attributed to a single process. On Linux they are read through the \texttt{perf} tool~\cite{perf}, whose features and overhead Weaver~\cite{weaver2013} documents.
 
-Counters alone show how many events occurred, not why a parallel program falls short of its ideal speed-up. Eyerman et al.~\cite{eyerman2012} split that shortfall into one component per cause. The causes include synchronisation, interference between threads in the shared cache and in memory, and imbalance in the work given to each thread. Several of these leave distinguishable traces in \texttt{perf}. Time lost to synchronisation appears as cycles inside the routine that takes the lock or performs the atomic update. Interference appears in the miss counters of the cache level concerned, which can be compared between runs on one thread and on many. Imbalance appears in neither. Instead, it shows as a difference between wall time and cycle count, because a thread that has run out of work retires no cycles while the phase continues.
+Counters alone show how many events occurred, not why a parallel program falls short of its ideal speed-up. Eyerman et al.~\cite{eyerman2012} split that shortfall into one component per cause. The causes include synchronization, interference between threads in the shared cache and in memory, and imbalance in the work given to each thread. Several of these leave distinguishable traces in \texttt{perf}. Time lost to synchronization appears as cycles inside the routine that takes the lock or performs the atomic update. Interference appears in the miss counters of the cache level concerned, which can be compared between runs on one thread and on many. Imbalance appears in neither. Instead, it shows as a difference between wall time and cycle count, because a thread that has run out of work retires no cycles while the phase continues.
 
 \begin{figure}[ht]
     \centering

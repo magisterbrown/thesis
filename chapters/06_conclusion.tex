@@ -2,7 +2,7 @@
 \chapter{Conclusion}
 \label{ch:conclusion}
 
-This chapter draws the results of the thesis together. It summarises the main
+This chapter draws the results of the thesis together. It summarizes the main
 findings, answers the research questions posed in
 Chapter~\ref{ch:introduction}, compares the results with prior work,
 states the limitations of the study, and outlines directions for future work.
@@ -11,7 +11,7 @@ states the limitations of the study, and outlines directions for future work.
 \label{sec:main_findings}
 
 
-Of all the parameters analysed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the costs as functions of the parameter explains where that value lies; for the bin dimensions and the maximum subproblem size it also allows the value to be chosen before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of physical cores, and sorting should always be enabled. The atomic-update threshold only selects whether the adding step writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used.
+Of all the parameters analyzed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the costs as functions of the parameter explains where that value lies; for the bin dimensions and the maximum subproblem size it also allows the value to be chosen before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of physical cores, and sorting should always be enabled. The atomic-update threshold only selects whether the adding step writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used.
 
 For uniformly distributed points, the closed-form model of the average subgrid
 size agreed with the subgrids logged by the spreader to within one percent. It
@@ -50,15 +50,15 @@ the model was tested.
 cost of the individual stages of the transform?}
 Yes, for the three parameters that trade the cost of one stage against another.
 The upsampling factor affects the spreading and FFT stages, and both effects
-were modelled. The cost of spreading depends on the kernel width: each point is
-spread onto $w^d$ grid cells, and since the loop is vectorised, the number of
+were modeled. The cost of spreading depends on the kernel width: each point is
+spread onto $w^d$ grid cells, and since the loop is vectorized, the number of
 vector instructions is predictable and, on a single thread, proportional to the
 time spent. On many threads spreading is limited by memory bandwidth instead. The
 upsampling factor also sets the input size of the FFT. On one thread, the
 throughput of the DUCC FFT follows the $\mathcal{O}(\tilde{N} \log \tilde{N})$
-estimate once the per-call overhead is amortised. On all threads it keeps
+estimate once the per-call overhead is amortized. On all threads it keeps
 growing while the fine grid fits in the L3 cache, and only beyond that settles
-onto the same trend. The two costs were modelled separately but not combined
+onto the same trend. The two costs were modeled separately but not combined
 into a rule for choosing $\sigma$.
 
 The bin dimensions balance the sort against the spreading stage. Larger bins are
@@ -78,7 +78,7 @@ Partly. Combinations of bin dimensions and maximum subproblem size can be
 ranked before the transform starts; the upsampling factor is not selected. The
 model estimates the total number of memory requests caused by writing back
 results and by spills out of cache during the sort and the spreading stage, and
-keeps the combination that minimises them. This approach accelerated the sort
+keeps the combination that minimizes them. This approach accelerated the sort
 and the spreading stage by $27\%$ on geometric average, but $8$ of the $54$ test
 transforms became slower on $20$ threads. The ranking is reliable where memory
 traffic sets the time: on one thread the estimated and the measured optimum of
@@ -93,7 +93,7 @@ These findings are consistent with, and extend, the prior work reviewed in
 Sections~\ref{sec:related_tuning} and~\ref{sec:related_libraries}. The trade-off behind the upsampling factor
 agrees with what gNUFFTW~\cite{ou2017} found on a GPU: the best oversampling
 ratio falls as the point density falls. gNUFFTW located that optimum by search,
-whereas this thesis modelled both of its sides, the spreading and the FFT
+whereas this thesis modeled both of its sides, the spreading and the FFT
 cost, though without combining them into a choice of $\sigma$. gNUFFTW kept one
 parameter fixed: the sector width of gpuNUFFT, which plays the role of both the
 bin dimensions and $S_{\max}$ in a single value, and whose tuning it left for
@@ -132,7 +132,7 @@ but its ends may need to be adjusted on other machines. The estimate also
 ignores how evenly the work is divided among threads, and this load imbalance
 caused most of the slowdowns on $20$ threads.
 
-The upsampling factor was modelled but not selected: the spreading and the FFT
+The upsampling factor was modeled but not selected: the spreading and the FFT
 cost models were validated separately, and the selection procedure leaves
 $\sigma$ at the library's choice. Finally, the parameter search of
 Chapter~\ref{ch:parameter_importance} ran on all $40$ hardware threads, while
@@ -152,7 +152,7 @@ cost in a common unit, such as time on the machine at hand.
 
 The third is a model for interpolation, the counterpart of spreading used by
 type-2 transforms. Interpolation shares the bin sort, the bin dimensions and the
-staging buffer with spreading, but each point reads its neighbourhood directly
+staging buffer with spreading, but each point reads its neighborhood directly
 from the fine grid, so there are no private subgrids and no adding step. Its
 traffic estimate would keep the terms of the sort and of the staging buffer and
 replace the subgrid terms with reads of the fine grid. A model of interpolation

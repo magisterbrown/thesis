@@ -51,7 +51,7 @@ def main():
         if i == 0:
             ax.set_ylabel("CPU time [s]", color=TIME, fontsize=9)
         if i == len(THREADS) - 1:
-            rax.set_ylabel("Modelled traffic [lines/point]", color=MODEL, fontsize=9)
+            rax.set_ylabel("Modeled traffic [lines/point]", color=MODEL, fontsize=9)
         ax.axvline(sp[dflt], color="0.35", ls=":", lw=1.1, zorder=1)
         ax.set_xscale("log")
         ax.set_xlabel(r"$S_{\max}$")

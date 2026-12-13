@@ -6,7 +6,7 @@ Data: scaling.csv -- the reference transform (2D type-1 double precision, M = 33
 bins 16x4, S_max = 1e5), median of three runs per thread count. Bandwidth is the DRAM read +
 write traffic counted by the memory controllers (uncore IMC CAS counts, 64 B each) over the
 wall time of the spreading loop. The IPC columns of scaling.csv are not plotted.
-model.csv -- bandwidth spreading would demand if only the cores limited it, from the models of
+model.csv -- bandwidth spreading would demand at the peak FMA rate of the cores, from the models of
 Chapters 4 and 5 alone (make_model_csv.py).
 
 Writes scaling.{pdf,png} next to this script.
@@ -39,7 +39,7 @@ def main():
     a1.plot(t[:k] + [cross], est[:k] + [PEAK_GBS], "-", color=MODEL, lw=1.6, zorder=3)
     a1.plot(t[:k], est[:k], "s", color=MODEL, ms=5, mfc="white", zorder=3)
     a1.plot([], [], "-s", color=MODEL, lw=1.6, ms=5, mfc="white",
-            label="modelled")
+            label="modeled")
     a1.set_ylabel("DRAM bandwidth [GB/s]")
     a1.plot([cross, 41], [PEAK_GBS] * 2, color=PEAK, ls="--", lw=1.6, zorder=2,
             label="theoretical max")

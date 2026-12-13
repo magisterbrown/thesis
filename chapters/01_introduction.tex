@@ -4,7 +4,7 @@
 
 This thesis studies how the configuration parameters of FINUFFT, a widely used
 library for the nonuniform fast Fourier transform, affect the time a transform
-takes. It also asks whether that effect can be modelled well enough to choose
+takes. It also asks whether that effect can be modeled well enough to choose
 better values than the library's defaults. This chapter explains why the
 question matters, states the problem and the scope of the study, and sets out
 its research questions and contributions.
@@ -15,7 +15,7 @@ In many scientific applications, including frequency analysis, data are sampled
 at irregular locations rather than on a uniform grid. A magnetic resonance
 scanner samples along spirals or radial spokes, and a radio interferometer
 samples wherever its pairs of antennas happen to point. A molecular dynamics
-code analyses particles that move continuously through space. Analysing such
+code analyses particles that move continuously through space. Analyzing such
 data in the frequency domain calls for a Fourier transform between scattered
 points and uniform frequencies. Evaluating that transform directly costs
 $O(MN)$ operations for $M$ points and $N$ frequencies. The fast Fourier
@@ -42,7 +42,7 @@ FINUFFT~\cite{barnett2019} is among the most widely used implementations.
 Considerable effort has gone into making its inner loops fast. Its spreading
 kernel, which distributes each point's value over the nearby cells of the fine
 grid, is shaped so that it can be evaluated cheaply at run time, and its
-evaluation is vectorised. Spreading is also parallel: each thread
+evaluation is vectorized. Spreading is also parallel: each thread
 accumulates into a private subgrid, so that threads do not contend for the
 shared output grid. Beyond these loops, its performance depends on a set of
 configuration parameters whose values the library fixes by default. These are
@@ -153,7 +153,7 @@ choose better parameter values than the defaults before the transform runs. To
 this end, type-1 transforms of different dimensions, precisions and point
 densities are benchmarked, and the duration of each stage is measured
 separately. The dependencies between stage costs, transform parameters and CPU
-characteristics such as cache sizes are then analysed, and models are developed
+characteristics such as cache sizes are then analyzed, and models are developed
 that predict performance from them. Finally, these models are evaluated before
 a transform runs to select configuration parameters that provide better
 performance than the library defaults.
@@ -200,7 +200,7 @@ measurement results, and a selection procedure built on those models.
     bins make sorting cheaper but spreading and adding more expensive.
 \end{itemize}
 
-\paragraph{Modelling}
+\paragraph{Modeling}
 \begin{itemize}
     \item \textbf{A closed-form model of subgrid size.} The average size of the
     subgrid produced by a given subproblem size and bin shape is derived in one,
@@ -220,18 +220,18 @@ measurement results, and a selection procedure built on those models.
     density, the thread count and the cache sizes.
 \end{itemize}
 
-\paragraph{Optimisations}
+\paragraph{Optimizations}
 \begin{itemize}
     \item \textbf{A selection procedure for the bin dimensions and the maximum
     subproblem size.} It evaluates the traffic model over combinations of maximum subproblem size and bin dimensions
     and picks one that generates least memory traffic.
 \end{itemize}
 
-\section{Thesis Organisation}
+\section{Thesis Organization}
 
-The remainder of this thesis is organised as follows.
+The remainder of this thesis is organized as follows.
 Chapter~\ref{ch:background} introduces the nonuniform fast Fourier transform
-and FINUFFT, including the stages of a transform, the organisation of its
+and FINUFFT, including the stages of a transform, the organization of its
 spreading stage and its configuration parameters, and reviews how FFT and NUFFT
 libraries choose their parameters and how their performance is explained.
 Chapter~\ref{ch:parameter_importance} describes the experimental setup,

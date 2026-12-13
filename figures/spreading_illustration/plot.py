@@ -84,7 +84,7 @@ def main():
         ax.plot(xj + zz * half, cj * es_kernel(zz, beta), lw=1.4, color=col,
                 zorder=2)
     ax.set_ylabel("kernel $\\times$ strength", fontsize=9)
-    ax.set_title(f"spreading kernel (ES, ns={NS}) scaled and centred on each point",
+    ax.set_title(f"spreading kernel (ES, ns={NS}) scaled and centered on each point",
                  fontsize=9)
 
     # --- 3. the accumulated regular grid ------------------------------------
