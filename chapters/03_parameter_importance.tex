@@ -1,14 +1,14 @@
 \chapter{Parameter Analysis \& Reduction}
 \label{ch:parameter_importance}
 
-This chapter provides analysis of FINUFFT's configuration parameters and then reduces them only to ones worth modeling, to answer the first research question. A parameter is not modeled when its defalut value provieds the best result, or when varying it influences performance insignificantly.
+This chapter provides analysis of FINUFFT's configuration parameters and then reduces them only to ones worth modeling, to answer the first research question. A parameter is not modeled when its default value provides the best result, or when varying it influences performance insignificantly.
 
-The chapter first describes the target machine used for all experiments in this thesis, then presents function calls that are required to make different transforms and measures their time, then presents some experiments with joint search over all parameter space to determine if better than default parameter combinations provide significant benefits and calculates their statistical importance in this search, and finally determines what limits the spreading stage when all cores are in use. 
+The chapter first describes the experimental setup used in this thesis. It then measures how the run time is distributed among the three calls of a transform and shows which calls each parameter affects. A joint search over all parameters except the thread count determines whether other values than the defaults provide significant benefits and how important each parameter is. The chapter then examines whether spreading is limited by computation or by memory bandwidth. Finally, it eliminates the parameters that are not worth modeling and discusses how spreading would run on a GPU.
 
 \section{Experimental Setup}
 \label{sec:experimental_setup}
 
-This section describes the setup shared by every measurement in this thesis: the target machine, the FINUFFT build, and the benchmarking and timing tools. It also covers the generation of the input data and the values of the configurable constraints on the target output in Fourier space. This configuration ensures that the transform is large enough to be representative of real workloads, whose transforms are far larger than the caches sizes available on CPU.
+This section describes the setup shared by every measurement in this thesis: the target machine, the FINUFFT build, and the benchmarking and timing tools. It also covers the generation of the input data and the values of the configurable constraints on the target output in Fourier space.
 
 \subsection{Test Platform}
 \label{sec:platform}
@@ -59,7 +59,7 @@ Timers were also added inside the spreader that record, for each thread, the tim
 \subsection{Benchmark Configurations}
 \label{sec:workload}
 
-No data from real applications was available, so the measurements follow the approach that the FINUFFT developers use to test performance. Their benchmark script, \texttt{perftest/bench.py} in the FINUFFT repository~\cite{finufftsoftware}, defines the configurations listed in Table~\ref{tab:benchmark_configs}.
+No data from real applications was available, so the measurements follow the approach that the FINUFFT developers use to test performance. Their benchmark script, \texttt{perftest/bench.py} in the FINUFFT repository~\cite{finufftsoftware}, defines the configurations listed in Table~\ref{tab:benchmark_configs}. All configurations process $10^7$ points.
 
 All inputs of the three transform types (Section~\ref{sec:nufft}) are drawn at random from uniform distributions in the given precision: the coordinates of the $M$ points in all types, the $M$ strengths for types~1 and~3, the $N_1 N_2 N_3$ Fourier coefficients for type~2, and the $N_1 N_2 N_3$ target frequencies for type~3. For types~1 and~2, the modes also define the shape of the grid that the FFT is applied to. A type~3 transform determines this shape dynamically, so only the product of the sizes in the modes column matters. The tolerance $\varepsilon$ is the error relative to direct evaluation that the user accepts, and number of threads are the algorithm constraints.
 
@@ -212,10 +212,10 @@ To quantify the relative contribution of each parameter, functional ANOVA (fANOV
 
 The fANOVA percentages are estimates of how sensitive the execution time is to each parameter, not of how much each parameter can improve it. A parameter scores highly when poor choices of it are expensive, since the variance across the search space is dominated by the worst configurations, and the score says nothing about the headroom left above the library default. A low score is therefore not evidence of irrelevance: $S_{\max}$ scores low here, yet Chapter~\ref{ch:parameter_tuning} shows that it has a substantial effect on the spreading stage.
 
-\section{Spreading is Memory Bound}
+\section{Spreading Analyzed with the Roofline Model}
 \label{sec:memory_bound}
 
-To find out whether spreading is compute bound or memory bound, we measured the DRAM bandwidth it consumes at different thread counts. We ran the reference workload (Table~\ref{tab:reference_transform}) with the library defaults at $1$ to $20$ threads and at all $40$ hardware threads. To determine the memory bandwidth, we counted the 64-byte line reads and writes of the memory controllers during the spreading loop with \texttt{perf}, multiplied the count by the line size and divided it by the wall time of the loop. Figure~\ref{fig:memory_bound} shows the median of three runs for each thread count.
+To find out whether spreading is compute bound or memory bound, we measured the DRAM bandwidth it consumes at different thread counts. We ran the reference workload (Table~\ref{tab:reference_transform}) with $\sigma = 1.15$ and the library defaults for all other parameters, at $1$ to $20$ threads and at all $40$ hardware threads. To determine the memory bandwidth, we counted the 64-byte line reads and writes of the memory controllers during the spreading loop with \texttt{perf}, multiplied the count by the line size and divided it by the wall time of the loop. Figure~\ref{fig:memory_bound} shows the median of three runs for each thread count.
 
 \begin{figure}[ht]
     \centering
@@ -241,12 +241,12 @@ Third, we take the memory demand from the model of Equations~\eqref{eq:spread_re
 \end{equation}
 It reaches the maximum theoretical bandwidth between two and three threads, where the line ends. From there on, cores running at their peak rate would demand more data than the memory can deliver.
 
-The measured bandwidth grows more slowly than the modeled one, because the cores also execute the instructions that the model leaves out and do not reach their peak rate in practice, so the memory becomes the limit only at a higher thread count. The speed of spreading scales almost linearly up to four threads and falls below linear scaling beyond that. Between ten and twelve threads spreading even becomes slower. At that point the adding step switches from a critical section to a lock-free algorithm. According to Herlihy and Shavit~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, such an algorithm guarantees system-wide progress regardless of how the threads are scheduled, but here it executes more instructions for every grid cell it updates. Above twelve threads the bandwidth levels off at about $30$\,GB/s, as the roofline model predicts for a memory-bound workload. This is $79\%$ of the theoretical maximum. According to the measurements of Alappat et al.~\cite{alappat2020benchmarks}, a simple memory-bound vector kernel, $w = \alpha x + y$, reaches a similar $80\%$ on a processor of the same generation.
+The measured bandwidth grows more slowly than the modeled one, because the cores also execute the instructions that the model leaves out and do not reach their peak rate in practice, so the memory becomes the limit only at a higher thread count. The speed of spreading scales almost linearly up to four threads and falls below linear scaling beyond that. Between ten and twelve threads spreading even becomes slower. At that point the adding step switches from a critical section to a lock-free algorithm. According to Herlihy and Shavit~\cite[Sec.~3.7, p.~60]{herlihyshavit2012}, such an algorithm guarantees system-wide progress regardless of how the threads are scheduled, but here it executes more instructions for every grid cell it updates. Above twelve threads the bandwidth levels off at about $30$\,GB/s, as the roofline model predicts for a memory-bound workload. This is $79\%$ of the theoretical maximum. According to the measurements of Alappat et al.~\cite{alappat2020benchmarks}, a simple memory-bound vector kernel, $w = \alpha x + y$, reaches a similar $80\%$ on a processor of the same generation. The empirical measurements show that spreading becomes memory bound at about twelve threads on this platform.
 
 \section{Eliminated Parameters}
 \label{sec:eliminated_params}
 
-Three of the performance-relevant parameters of Section~\ref{sec:finufft_parameters} have a setting that is best for every transform of realistic size, so they are fixed in the rest of this thesis rather than analyzed further.
+Three of the performance-relevant parameters of Section~\ref{sec:finufft_parameters} have a setting that is best for every transform of realistic size, so they are fixed in the rest of this thesis rather than analyzed further. The section ends with a discussion of how spreading would run on a GPU.
 
 \emph{Thread count} (\texttt{nthreads}). Every stage of \texttt{execute} and the sort in \texttt{setpts} are parallelized, so a transform large enough to give each thread several subproblems runs fastest with one thread on every physical core. Fewer threads pay off only for transforms so small that the cost of starting and synchronizing the threads outweighs the work they share. A second hardware thread per core adds no performance, since the two threads only compete for the resources of one core. \texttt{nthreads} is therefore set to the number of physical cores, $20$ on the machine of Section~\ref{sec:platform}.
 
@@ -254,7 +254,7 @@ Three of the performance-relevant parameters of Section~\ref{sec:finufft_paramet
 
 \emph{Atomic-update threshold} (\texttt{spread\_nthr\_atomic}). The threshold only selects how the adding step writes to the shared grid: under a lock below it and with atomic updates above it. A lock is faster on few threads, where it is rarely contended while atomics pay on every cell written, and atomics are faster on many threads, where the lock keeps all but one thread idle. Measured on the reference workload, the two break even between $10$ and $16$ threads, which is close to where the default threshold of $10$ already places the switch. With the thread count fixed at $20$, every threshold below $20$ selects atomic updates, so its variation changes nothing, and the search confirms that it has no measurable effect on the run time (Figure~\ref{fig:importance}). The threshold is left at its default.
 
-\subsection{The FINUFFT Algorithm on the GPU}
+\subsection{Spreading on the GPU}
 \label{sec:eliminated_gpu}
 
 This section discusses how the spreading algorithm of FINUFFT would run on a GPU. The discussion is theoretical and follows the steps of the algorithm, with cuFINUFFT~\cite{shih2021} as an example of an existing GPU implementation.
