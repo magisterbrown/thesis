@@ -3,7 +3,7 @@
 
 No measured time enters. For the reference workload (2D, double, M = 33,554,432, fine grid
 6750^2, sigma = 1.15, w = 12, N_C = 10, bins 16x4, S_max = 1e5):
-  instructions  FMAs per point of Table 5.2 (spread_steps), steps 1, 5 and 7; nothing else counted
+  instructions  FMAs per point of Table 4.2 (spread_steps), steps 1, 5 and 7; nothing else counted
   cycles        FMAs / 2, the Broadwell throughput (Agner Fog, instruction tables: 0.5 cycles)
   time          cycles * M / (clock * cores), at the base clock; two threads of one core share its
                 FMA units, so cores = min(threads, 20)

@@ -7,7 +7,8 @@ Ice Lake node, spreading phase isolated (--spreadinterponly). Symbol costs
 attributed with `perf record -e cycles`; each point is the mean of three
 runs with different point-generation seeds.
 
-This is the sweep behind Table 5.3, whose three columns are marked.
+The three marked values of S_max come from a table of an earlier draft; the
+figure is not used in the thesis.
 """
 import csv
 import pathlib

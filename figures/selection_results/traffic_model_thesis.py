@@ -10,12 +10,12 @@ Bin sort: Equations eq:sort_counts_miss, eq:sort_reads/writes
   P_count = max(0, 1 - C3/(4*nbins)),  P_place = max(0, 1 - C3/(64*min(nbins, M/(8*n_t)) + 4*nbins))
   (P_place differs from the printed form 8*M/n_t, which keeps the whole share of ret open; see sort_rw)
   reads = writes = P_count + 2*P_place + n_t*nbins/(8*M)
-Selection (Section 6.7): bins from bins_for() (padded bin <= 0.9 L1d, b_x >= b_y >= b_z,
+Selection (Section 4.5): bins from bins_for() (padded bin <= 0.9 L1d, b_x >= b_y >= b_z,
 16x4x4 minimum), 40 log-spaced S_max up to M/n_thr keeping S_max >= 2500, minimise
 sort + spread traffic.
 
 C3 is the L3 cache divided by the number of threads that share it. The subgrid size
-A_d is the formula of Section 6.2, taken from the analysis code (traffic_model.A).
+A_d is the formula of Section 4.2, taken from the analysis code (traffic_model.A).
 Usage: python3 traffic_model_thesis.py  -> writes picks_thesis_{full,sp}_t{20,10,1}.txt
 """
 import math
