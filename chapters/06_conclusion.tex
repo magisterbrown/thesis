@@ -11,7 +11,7 @@ states the limitations of the study, and outlines directions for future work.
 \label{sec:main_findings}
 
 
-Of all the parameters analyzed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the costs as functions of the parameter explains where that value lies; for the bin dimensions and the maximum subproblem size it also allows the value to be chosen before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of physical cores, and sorting should always be enabled. The atomic-update threshold only selects whether the adding step writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used.
+Of all the parameters analyzed, three left room to improve performance by replacing their default values with better ones: the upsampling factor, the maximum subproblem size and the bin dimensions. Changing any of them reduced the cost of one stage only by raising the cost of another, so each has a value at which the two costs balance. Expressing the costs as functions of the parameter explains where that value lies; for the bin dimensions and the maximum subproblem size it also allows the value to be chosen before the transform runs. The remaining three have a setting that is best for every transform of realistic size. The thread count should be the number of physical cores, and sorting should always be enabled. The atomic-update threshold only selects whether the adding step writes to the shared grid under a lock or with atomic updates; the two break even between $10$ and $16$ threads, close to the default of $10$, and once all threads are in use its value has no measurable effect. The same choices carry over to the GPU, except that there atomic updates are always used. On the test platform, spreading becomes memory bound at about twelve threads, where it uses about $79\%$ of the theoretical memory bandwidth, similar to what simple memory-bound kernels reach.
 
 For uniformly distributed points, the closed-form model of the average subgrid
 size agreed with the subgrids logged by the spreader to within one percent. It
@@ -101,7 +101,9 @@ future work. Yet in FINUFFT the corresponding parameters, above all the bin
 dimensions, gave significant gains in the sort and spreading stages. The cache
 limit on the padded bin appears to be the CPU counterpart of the shared-memory
 limit that bounds the bins of cuFINUFFT~\cite{shih2021}, with the difference
-that exceeding it makes spreading slower rather than impossible.
+that exceeding it makes spreading slower rather than impossible. On a GPU, the bin dimensions and the maximum subproblem size also lose their
+independence: a subproblem has to stay within one bin, so the bin dimensions
+alone set the size of the subgrid.
 
 The results suggest a small but useful change to FINUFFT. The bin dimensions,
 which carry most of the gain, are compile-time constants in the released
@@ -120,7 +122,9 @@ Section~\ref{sec:platform}. The models are written in terms of its cache sizes
 rather than in absolute times, so they should transfer to other machines, but
 this was not verified. The parameter search of
 Chapter~\ref{ch:parameter_importance} covers a single type-1 workload, so its ranking
-of the parameters is specific to that workload. 
+of the parameters is specific to that workload. The models themselves cover only type~1
+transforms; type~2 and type~3 would require a model of interpolation
+(Section~\ref{sec:future_work}). 
 
 The selection procedure also has limitations of its own. Its traffic estimate
 assumes uniformly distributed points, which causes some slowdowns when the
