@@ -9,8 +9,8 @@ their position in the sorted array. A subproblem is a contiguous run of S points
 of that array (red). Dashed: bounding box of its points. Solid: its subgrid, padded
 by w/2 and rounded to whole cells as in get_subgrid.
 
-The subgrid is drawn cropped to the fine grid: the cells it has beyond the edge
-wrap around to the opposite side when it is added (add_wrapped_subgrid).
+The subgrid is drawn in full, including the padding that reaches beyond the edge of the
+fine grid (when it is added, add_wrapped_subgrid wraps those cells to the opposite side).
 
 Usage:
     python3 subgrid_examples.py
@@ -84,11 +84,10 @@ def main():
         bmin, bmax = sub.min(0), sub.max(0)
         ax.add_patch(Rectangle(bmin, *(bmax - bmin), fill=False, ec="red", lw=1.0,
                                ls="--", zorder=4))
-        lo, hi = subgrid(sub)
-        lo, hi = np.maximum(lo, 0), np.minimum(hi, N)   # drawn cropped to the grid
+        lo, hi = subgrid(sub)                    # drawn in full, also beyond the grid edge
         ax.add_patch(Rectangle(lo, *(hi - lo), fill=False, ec="red", lw=2.0,
                                clip_on=False, zorder=5))
-        m = 0.5
+        m = W / 2 + 0.5                          # room for the padding beyond the edge
         ax.set_xlim(-m, N + m)
         ax.set_ylim(-m, N + m)
         ax.set_aspect("equal")
@@ -96,6 +95,8 @@ def main():
         ax.set_yticks([0, N // 2, N])
         ax.set_xlabel("$x$ [grid cells]")
         ax.set_title(title, fontsize=11)
+        ax.text(0.5, -0.24, f"({'abc'[k]})", transform=ax.transAxes,
+                ha="center", va="top", fontsize=11)
         for sp in ax.spines.values():
             sp.set_visible(False)
         print(title, "points", k * S, "to", (k + 1) * S - 1, "subgrid", lo, hi)

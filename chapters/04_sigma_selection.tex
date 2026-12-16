@@ -101,16 +101,18 @@ The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next23
 
 
 \subsection{Subgrid Effects on Performance}
-So spreading is a projection from sparse array of points where coordinates are just values to uniform grid which is represented by a different datastructure where location becomes position in the n dimensional array.
+Spreading projects the nonuniform points, whose locations are stored as coordinate values, onto a uniform grid, where a location becomes a position in a multidimensional array.
 
-All points are split in batches then each thread grabs batches one by one, resizes speciall buffer vector to an area of subgrid these points are projected and does spreading projection operation. Projection of N points requires kernel area time N reads from and writes to subgrid array. Points are only semi ordered because of bin sort. So this read write pattern is randomized and while subgrid gets processed some of its values are loaded multiple times over unpredictable intervals. If buffer vector excedes cache size some loads from in need to be served from memory. Problem is that subgrid buffer vector can not be set by some parameter, but is determined dynamically from binsize and subgrid size interaction. First parameter is maximum subproblem size it is just a number of points that we grap in a batch, each of these points have coordinates, subgrid should be large enough to wrap around all points in batch and have padding of size w around them. However, global point list is not sorted by location at first. so figure 4.1 shows what happens if we take just fisrt 5 points from such array. then subgrid that wraps them is almost the size of whole result buffer and then it deffineterly does not fit in cache, even though subroblem is very small. 
+The points are split into batches, the subproblems, and each thread takes one batch at a time, resizes a buffer to the area of the subgrid onto which the points of the batch are projected, and spreads them into it. Projecting a point reads and writes every subgrid cell under its kernel. Because the bin sort orders the points only partly, these accesses follow an irregular pattern, and some subgrid values are loaded several times at unpredictable intervals. If the buffer exceeds the size of the cache, some of these loads have to be served from main memory.
+
+The size of this buffer cannot be set by a parameter; it is determined by the interaction of the maximum subproblem size and the bin dimensions. The maximum subproblem size is simply the number of points taken in one batch. The subgrid has to enclose all points of the batch, with a padding of half the kernel width around them. The global array of points, however, is initially not ordered by location. Figure~\ref{fig:subgrid_cuboid_unsorted} shows what happens if the first five points of such an array are taken: the subgrid that encloses them is almost as large as the whole output grid, so it does not fit in cache even though the subproblem is very small.
 \begin{figure}[ht]
     \centering
     \includegraphics[width=0.45\textwidth]{figures/bin_size/subgrid_cuboid_unsorted.pdf}
-    \caption{Subgrid of the first five points of an unsorted array (red) on a $32 \times 32$ grid with $w = 4$: the bounding box of the points (dashed), padded by $w/2$ on every side and rounded out to whole cells (solid). All points are colored by their position in the array.}
+    \caption{Subgrid (solid) of the first five points (red) of an unsorted array.}
     \label{fig:subgrid_cuboid_unsorted}
 \end{figure}
-It creates a need to keep points in the array ordered in such way that points with nearby coordinates are closer to each other, but complete oredering of popints is not necessary, because if subgird fits in cache points can be processed in the random order. Histogram sorting is a perfect algorithm for such sorting. It allows to sorth all values into N bins in a linear time. Figure 4.2 shows how bin sorting looks. Each point in it has a location x, y and color that corresponds to its position in the global array of points. in unsorted case we can see that darker ploint are scattered across whole area while sorting first groups them in a squares towards bottom left and complete sorting makes a complete gradient that increases in the same direaction. Please note that sorting does not change location of any points, all points and white gaps between them are at the same places before and after sorting. Only thing that changes is location in the ordered array. Also, asymptotic computational complexity of sorting is N, but real time it takes depends on number of bins. So having smaller bins increases locality of data but makes sorting slower.
+The points therefore have to be ordered so that points with nearby coordinates are also close to each other in the array. A complete ordering is not necessary, because once a subgrid fits in cache, its points can be processed in any order. A histogram sort is well suited to this: it sorts all points into bins in linear time. Figure~\ref{fig:binsort_locality} shows the effect of bin sorting. Each point is drawn at its location and colored by its position in the global array. Sorting into bins groups them into regions, and the smaller the bins, the closer the order comes to a smooth gradient across the grid. Please note that sorting does not move any point: all points, and the gaps between them, stay where they are, and only their order in the array changes. Although the cost of the sort grows linearly with the number of points, its actual time also depends on the number of bins, so smaller bins improve the locality of the data but make the sort slower.
 
 \begin{figure}[ht]
     \centering
@@ -132,123 +134,104 @@ It creates a need to keep points in the array ordered in such way that points wi
     \label{fig:binsort_locality}
 \end{figure} 
 
-Now that we know how sorintg and max subproblem size works. We can analyze sizes of subgrids. Assuming that points are uniformly distributed. figure 4.3 shows subgirds that wrap first 3 subproblems we can see that all of them vary in size first wraps only 2 bins, second already wraps 3 and finally third creates types of larger subgrids where points wrap around dimension boundary. As vector gets resized to wrapping subgird size very large allocation happens that creates many page faults and degrad performance. However, we can not avoid wrapping around completely, because each row has variable number of points. So we can not divede it into subgirds without remainder. Besides wrapping subgird you can see that subgrids 1 and 2 overlap too.  First of all they both include bin 2 and also they both have padding of size w that overlaps over eachother. So total area of all subgrids almost always exceted global gird. Figure 4.4 shows all overlapping subgrids. Extra area on the write back of resutls creates more overhead. So objective to achieve is to have sum of all subgifs as low as possible, while having minimal subproblem size and minimizing the spill into dram. To achieve this objective we need to model overhead of spilling and overlapping area os subgrids, however under interferance from 2 parameter discretezation it is hard to do. Spilling depends on a size of buffers relative to cache size, but exact amount is unpredictable, because depends on micro architecture, while subgrid locations and overlaps depend on point distributions which varies from transform to transform. We identify uniformly random distribution of points as worst case transform, because goal of NUFFT is to save performance by leveraging sparsity and uniformly distributed points do not provide any. To prove this claim We did an experiment by calculating total subgrid area in uniformaly and expoenetially distributed points. Table 4.3 shows that total subgrid size is lower when points have sum clustring like in Exponential distribution than in Uniform. We know that some edge cases exist where ponits are specifically located to maximize subgrid area that are worse than unifrom, but such cases need to be specifically designed and using direct Fourier transform evaluation in quadratic time might be faster in them, thats why it is a job of an engineer to identify if his data is suitable for NUFFT algorithm. Under assumption of unifrom distirbution we can estimate subgrid size overhead. Identyfing lower overhead under other distributions is possible but requries preprocessing that anlayzes data distribution and is left as the future work. 
-
-\begin{table}[ht]
+With the points sorted, the sizes of the subgrids can be analyzed, assuming that the points are uniformly distributed. Figure~\ref{fig:subgrid_examples} shows the subgrids of the first three subproblems. Their sizes vary: the first covers only two bins and the second already three, while the third wraps around the boundary of a row, so its subgrid becomes much larger. Allocating a buffer for such a wrapping subgrid may cause many page faults and degrade performance. As long as every subproblem holds the same number of points, wrapping cannot be avoided, because the number of points varies from row to row, so the rows cannot be divided into subproblems without a remainder. Splitting each wrapping subproblem, such as the one in Figure~\ref{fig:subgrid_examples}c, at the row boundary into two smaller subproblems would avoid it and reduce the overhead of adding the subgrids to the fine grid. This, however, requires subproblems whose size depends on the grid boundaries, and therefore a reimplementation of the algorithm, which is outside the scope of this thesis. Besides wrapping, subgrids also overlap: subgrids 1 and 2 both include the second bin, and their paddings overlap as well. The total area of all subgrids therefore almost always exceeds the global grid, as Figure~\ref{fig:subgrid_overlap} shows, and the extra area adds overhead when the results are written back.
+\begin{figure}[ht]
     \centering
-    \small
-    \begin{tabular}{rrrrrrr}
-        \toprule
-        & & \multicolumn{2}{c}{Uniform} & \multicolumn{2}{c}{Exponential} & \\
-        \cmidrule(lr){3-4} \cmidrule(lr){5-6}
-        $S_{\max}$ & Subproblems & Total cells & Per point & Total cells & Per point & Difference \\
-        \midrule
-        $1{,}000$ & $33{,}555$ & $3.98 \times 10^{8}$ & $11.88$ & $3.64 \times 10^{8}$ & $10.84$ & $-8.7\%$ \\
-        $2{,}000$ & $16{,}778$ & $3.84 \times 10^{8}$ & $11.45$ & $3.35 \times 10^{8}$ & $9.97$ & $-12.9\%$ \\
-        $5{,}000$ & $6{,}711$ & $3.53 \times 10^{8}$ & $10.53$ & $2.90 \times 10^{8}$ & $8.63$ & $-18.0\%$ \\
-        $10{,}000$ & $3{,}356$ & $3.05 \times 10^{8}$ & $9.10$ & $2.35 \times 10^{8}$ & $7.01$ & $-23.0\%$ \\
-        $20{,}000$ & $1{,}678$ & $2.12 \times 10^{8}$ & $6.33$ & $1.80 \times 10^{8}$ & $5.36$ & $-15.3\%$ \\
-        $50{,}000$ & $672$ & $1.17 \times 10^{8}$ & $3.49$ & $1.17 \times 10^{8}$ & $3.48$ & $-0.2\%$ \\
-        $100{,}000$ & $336$ & $8.51 \times 10^{7}$ & $2.54$ & $8.51 \times 10^{7}$ & $2.54$ & $0.0\%$ \\
-        \bottomrule
-    \end{tabular}
-    \caption{Total size of all subgrids of the reference workload (Table~\ref{tab:reference_transform}) with $\sigma = 1.25$, $w = 10$, a fine grid of $7{,}290 \times 7{,}290$ cells and the default bins of $16 \times 4$ cells, for uniformly and exponentially distributed points, averaged over ten point sets. The difference is that of the exponential total relative to the uniform one. Computed by applying the bin sort, the division into subproblems and the subgrid bounds of FINUFFT to the generated points, without running the transform.}
-    \label{tab:subgrid_uniform_exp}
-\end{table}
+    \includegraphics[width=\textwidth]{figures/bin_size/subgrid_examples.pdf}
+    \caption{Subgrids (solid) of the first three subproblems of bin-sorted points.}
+    \label{fig:subgrid_examples}
+\end{figure}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\textwidth]{figures/subgrid_layout/subgrid_layout.pdf}
+    \caption{First 20 subgrids, colored by whether they cross a bin-row boundary.}
+    \label{fig:subgrid_overlap}
+\end{figure}
+
+The objective is therefore to keep the total area of the subgrids as small as possible, while keeping the subproblems small enough to limit the spill to main memory. Reaching it requires a model of both the spill and the overlapping area of the subgrids, which is difficult because the two parameters divide the points in different ways: the bins divide the grid into regions of fixed size, while the maximum subproblem size divides the sorted array into runs of a fixed number of points. The spill depends on the size of the buffers relative to the cache, but its exact amount is hard to predict, because it depends on the microarchitecture. The locations and overlaps of the subgrids depend on the distribution of the points, which varies from transform to transform.
+
+The model therefore assumes uniformly distributed points. To check whether this assumption is pessimistic, the total subgrid area was computed for uniformly and exponentially distributed points. Table~\ref{tab:subgrid_uniform_exp} shows that the total is lower when the points are clustered, as in the exponential distribution, than when they are uniform. Edge cases exist in which the points are placed so that the subgrid area is larger than for uniform points, but such cases have to be designed deliberately, and for them a direct evaluation of the Fourier transform in quadratic time may even be faster. It is therefore up to the user to judge whether their data suit the NUFFT. Under the assumption of uniformly distributed points, the subgrid overhead can be estimated. Estimating the lower overhead of other distributions is possible, but requires preprocessing that analyzes the distribution of the data, and is left for future work.
+
+
 
 
 
 
 \section{Estimating Average Subgrid Size}
+For uniformly distributed points, the average subgrid size can be estimated from the maximum subproblem size, the bin dimensions and the density. The estimate is derived first in one dimension, where a subgrid only has to cover the bins its subproblem touches, and then extended to two and three dimensions, where a subproblem can also wrap around the end of a row or a slab of bins.
 
-For uniformly distributed points, the average subgrid size can be estimated from the maximum subproblem size, the bin dimensions and the density. The one-dimensional formula is the simplest to derive. Write $\tilde{N}$ for the number of cells of the fine grid, $\rho = M/\tilde{N}$ for the average number of points per cell, $b$ for the bin size in cells, and $w$ for the kernel width. Bin sorting places on average $\rho b$ points in each bin and orders the array by bin, but leaves the points within a bin in arbitrary order, so a subproblem built from a contiguous run of $S_{\max}$ points may draw them from anywhere inside the bins that run touches. Its bounding interval is therefore the union of those bins rather than the span of the points themselves. The run consumes $S_{\max} / (\rho b)$ bins' worth of points and starts at an arbitrary offset inside the first of them, so the average number of bins it touches, $n_b$, is given by Equation~\eqref{eq:subgrid_bins}.
+\subsection{One Dimension}
+Figure~\ref{fig:subgrid_1d} shows the one-dimensional case. The subgrid of the first subproblem spans three bins, while the second subproblem is not aligned to a bin boundary, so its subgrid spans four. Every further subproblem likewise spans either three or four bins. The bin width $b$ is given in cells, but the maximum subproblem size in points, so dividing $S_{\max}$ by the density $\rho$, the average number of points per cell, gives the length of a subproblem in cells. In the figure, $S_{\max}/\rho$ corresponds to $2.75$ bins. Since a subproblem starts at an arbitrary position within its first bin, it spans on average one bin more, $3.75$ bins, which lies between the three and four bins of the two cases. The bins a subproblem spans are therefore on average $S_{\max}/\rho + b$ cells long. Finally, a padding of half the kernel width on each side adds $w$ cells, so the average subgrid size in one dimension is given by Equation~\eqref{eq:subgrid_1d}.
 \begin{equation}
-    n_b = \frac{S_{\max}}{\rho b} + 1
-    \label{eq:subgrid_bins}
-\end{equation}
-These bins cover $n_b b$ cells. FINUFFT then pads that interval by half a kernel width on each side, so that spreading needs no bounds checking, which adds a further $w$ cells. The average subgrid size in one dimension is thus given by Equation~\eqref{eq:subgrid_1d}.
-\begin{equation}
-    L_1 = n_b b + w = \frac{S_{\max}}{\rho} + b + w
+    L_1 = \frac{S_{\max}}{\rho} + b + w
     \label{eq:subgrid_1d}
-\end{equation}
-The three terms separate the three contributions: $S_{\max}/\rho$ is the extent the points genuinely occupy, $b$ is the slack introduced by sorting only into bins rather than fully, and $w$ is the kernel padding. 
-
-In two dimensions the bins are visited $x$ fastest, so a contiguous run of points fills entire rows of bins along $x$ before advancing in $y$. A bin-row is $b_y$ cells tall, so a strip of it one cell wide holds $\rho b_y$ points, and a subproblem that stays inside one row reaches $x_{\mathrm{ext}}$ cells along $x$. With $r$ expressing that reach as a fraction of a bin-row and $f$ the probability that the run does not fit inside a single row, these quantities are given in Equation~\eqref{eq:subgrid_xext}.
-\begin{equation}
-    x_{\mathrm{ext}} = \frac{S_{\max}}{\rho\, b_y}, \qquad
-    r = \frac{x_{\mathrm{ext}}}{N_x}, \qquad
-    f = \min(1, r)
-    \label{eq:subgrid_xext}
-\end{equation}
-Which of two shapes the subgrid takes depends on where the run happens to start; Figure~\ref{fig:subgrid_cuboid_examples} shows both. If it lies entirely within one row, as in Figure~\ref{fig:subgrid_cuboid_regular}, it is a compact box, $x_{\mathrm{ext}} + b_x$ cells wide and $b_y$ tall. If instead it straddles a row boundary, as in Figure~\ref{fig:subgrid_cuboid_wrapping}, it consists of a suffix of one row and a prefix of the next; those two pieces sit at opposite ends of the $x$ axis, so their common bounding box spans the full width of the grid and two rows in height, however few points the run holds. Figure~\ref{fig:subgrid_overlap} shows the locations and dimensions of the first 20 subgrids of a real transform: the compact subgrids (blue) tile each bin-row along $x$, while the straddling ones (orange) reach from edge to edge and are two rows tall. The fills are translucent, so the color darkens where subgrids overlap. Averaging the two cases over the starting offset, and padding every extent by the kernel width, gives the mean subgrid area in Equation~\eqref{eq:subgrid_2d}.
-\begin{equation}
-    A_2 = (1 - f)\,(x_{\mathrm{ext}} + b_x + w)(b_y + w)
-        \;+\; f\,(N_x + w)\bigl((\max(1, r) + 1)\, b_y + w\bigr)
-    \label{eq:subgrid_2d}
 \end{equation}
 
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=\textwidth]{figures/subgrid_layout/subgrid_layout.pdf}
-    \caption{First 20 subgrids at $S_{\max}=2{,}500$, colored by whether they cross a bin-row boundary.}
-    \label{fig:subgrid_overlap}
+    \includegraphics[width=0.8\textwidth]{figures/subgrid_1d/subgrid_1d.pdf}
+    \caption{The first two subproblems on a one-dimensional grid and the bins they touch.}
+    \label{fig:subgrid_1d}
 \end{figure}
-The first clamp, $f = \min(1, r)$, is a probability, and it saturates at one because a run longer than a row always spans the full width. The second clamp, $\max(1, r)$, is a row count, and it is floored at one because a straddling run covers two rows however short it is; for $r \geq 1$ the first term vanishes and the expression reduces to $(N_x + w)\bigl((r+1) b_y + w\bigr)$, the run starting at an arbitrary offset and therefore touching $r + 1$ rows on average.
 
-In three dimensions the same construction applies once more, because the bins are visited $y$ next and $z$ slowest. A run now fills entire rows of bins along $x$ before advancing in $y$, and entire slabs of bins, meaning all bins sharing one $z$ index, before advancing in $z$. The reach along $x$ inside a single row becomes $x_{\mathrm{ext}} = S_{\max} / (\rho\, b_y b_z)$, and alongside $r$ and $f$ a second pair is needed for the slabs: $q$, the fraction of a slab a subproblem consumes, and $g$, the probability that it crosses a slab boundary, both defined in Equation~\eqref{eq:subgrid_slab}.
+\subsection{Two Dimensions and Wrapping Rows}
+In two dimensions the bins are visited along $x$ first, so a subproblem fills a row of bins from left to right before it moves on to the next row. Its subgrid therefore takes one of the two shapes shown in Figure~\ref{fig:subgrid_2d}. Subproblem~1 lies inside a single row, and its subgrid follows the same reasoning as in one dimension. The only difference is that a strip of the row one cell wide now holds $\rho\, b_y$ points instead of $\rho$, so the subproblem reaches $x_{\mathrm{ext}} = S_{\max} / (\rho\, b_y)$ cells along $x$. Adding one bin for the arbitrary starting position and the kernel padding on both axes gives the area of such a regular subgrid in Equation~\eqref{eq:subgrid_2d_regular}.
 \begin{equation}
-    q = \frac{S_{\max}}{\rho\, N_x N_y b_z} = r\,\frac{b_y}{N_y}, \qquad
-    g = \min(1, q)
-    \label{eq:subgrid_slab}
+    A_{\mathrm{reg}} = \left(\frac{S_{\max}}{\rho\, b_y} + b_x + w\right)(b_y + w)
+    \label{eq:subgrid_2d_regular}
 \end{equation}
-Every subproblem then falls into exactly one of three cases, and since $q \leq r$ always, the probabilities partition cleanly: with probability $1 - f$ the run stays inside one row and its subgrid is compact; with probability $f - g$ it crosses a row boundary but not a slab boundary, so it spans the full width in $x$ while remaining a few rows tall; and with probability $g$ it crosses a slab boundary, whereupon the suffix and prefix it holds lie at opposite corners of an $x$--$y$ plane and the subgrid spans that plane entirely. Averaging over the three gives the mean subgrid volume in Equation~\eqref{eq:subgrid_3d}.
+
+Subproblem~3, in contrast, wraps around the end of a row: it holds the last points of one row and the first points of the next. These two parts lie at opposite ends of the $x$ axis, so the subgrid that encloses them spans the full width of the grid, $N_x + w$ cells. Its height depends on how many rows the subproblem covers. One row holds $\rho N_x b_y$ points, so a subproblem covers $S_{\max} / (\rho N_x b_y)$ rows, and because it starts towards the end of a row, it touches one row more. A subproblem shorter than a row still touches two rows once it wraps, so this number is floored at one, which gives the area of a wrapping subgrid in Equation~\eqref{eq:subgrid_2d_wrap}.
 \begin{equation}
-    \begin{split}
-    A_3 = {}& (1 - f)\,(x_{\mathrm{ext}} + b_x + w)(b_y + w)(b_z + w) \\
-          &+ (f - g)\,(N_x + w)\bigl((\max(1, r) + 1)\, b_y + w\bigr)(b_z + w) \\
-          &+ g\,(N_x + w)(N_y + w)\bigl((\max(1, q) + 1)\, b_z + w\bigr)
-    \end{split}
+    A_{\mathrm{wrap}} = (N_x + w)\left(\left(\max\left(1, \frac{S_{\max}}{\rho N_x b_y}\right) + 1\right) b_y + w\right)
+    \label{eq:subgrid_2d_wrap}
+\end{equation}
+
+Figure~\ref{fig:subgrid_overlap} shows both shapes in a real transform: the regular subgrids tile each row along $x$, while the wrapping ones reach from edge to edge. To estimate the average subgrid size, the share of wrapping subproblems is needed. A row holds $\rho N_x b_y / S_{\max}$ subproblems, and only one of them crosses into the next row, so a subproblem wraps with probability $S_{\max} / (\rho N_x b_y)$. If the grid is narrow and every subproblem is longer than a row, every subproblem wraps, so the probability is capped at one, $f = \min\bigl(1, S_{\max} / (\rho N_x b_y)\bigr)$. All other subproblems are regular, with probability $1 - f$, and the average subgrid area is given by Equation~\eqref{eq:subgrid_2d}.
+\begin{equation}
+    A_2 = (1 - f)\, A_{\mathrm{reg}} + f\, A_{\mathrm{wrap}}
+    \label{eq:subgrid_2d}
+\end{equation}
+
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/subgrid_1d/subgrid_2d.pdf}
+    \caption{The first and the third subproblem on a two-dimensional grid and their subgrids.}
+    \label{fig:subgrid_2d}
+\end{figure}
+\subsection{Three Dimensions and Wrapping Slabs}
+The average subgrid size in three dimensions is estimated with the same idea as in two dimensions, but there are three types of subgrids: those that do not wrap, those that wrap along $y$ into the next row, and those that wrap along $z$ into the next slab, meaning the next set of bins that share one $z$ index. The bins are visited along $x$ first, then along $y$, and along $z$ last, so a subproblem fills a row of bins along $x$, then the following rows of the same slab, before it moves on to the next slab. A subproblem that lies inside a single row follows the same reasoning as in two dimensions. The only difference is that a strip of the row one cell wide now holds $\rho\, b_y b_z$ points, so the subproblem reaches $S_{\max} / (\rho\, b_y b_z)$ cells along $x$, and its regular subgrid has the volume given in Equation~\eqref{eq:subgrid_3d_regular}.
+\begin{equation}
+    V_{\mathrm{reg}} = \left(\frac{S_{\max}}{\rho\, b_y b_z} + b_x + w\right)(b_y + w)(b_z + w)
+    \label{eq:subgrid_3d_regular}
+\end{equation}
+
+A subproblem that wraps around the end of a row but stays within one slab behaves like a wrapping subproblem in two dimensions. Its subgrid spans the full width of the grid, and since one row now holds $\rho N_x b_y b_z$ points, it covers $S_{\max} / (\rho N_x b_y b_z)$ rows, floored at one, plus one row for the starting position. Along $z$ it stays within one slab, which gives the volume in Equation~\eqref{eq:subgrid_3d_row}.
+\begin{equation}
+    V_{\mathrm{row}} = (N_x + w)\left(\left(\max\left(1, \frac{S_{\max}}{\rho N_x b_y b_z}\right) + 1\right) b_y + w\right)(b_z + w)
+    \label{eq:subgrid_3d_row}
+\end{equation}
+
+A subproblem that wraps around the end of a slab holds the last points of one slab and the first points of the next. These two parts lie at opposite corners of the $x$--$y$ plane, so the subgrid spans the whole plane, $(N_x + w)(N_y + w)$ cells. One slab holds $\rho N_x N_y b_z$ points, so by the same reasoning the subproblem covers $S_{\max} / (\rho N_x N_y b_z)$ slabs, floored at one, plus one, which gives the volume in Equation~\eqref{eq:subgrid_3d_slab}.
+\begin{equation}
+    V_{\mathrm{slab}} = (N_x + w)(N_y + w)\left(\left(\max\left(1, \frac{S_{\max}}{\rho N_x N_y b_z}\right) + 1\right) b_z + w\right)
+    \label{eq:subgrid_3d_slab}
+\end{equation}
+
+As in two dimensions, a subproblem crosses a row boundary with probability $f$, and by the same reasoning it crosses a slab boundary with probability $g$, both given in Equation~\eqref{eq:subgrid_3d_prob}.
+\begin{equation}
+    f = \min\left(1, \frac{S_{\max}}{\rho N_x b_y b_z}\right), \qquad
+    g = \min\left(1, \frac{S_{\max}}{\rho N_x N_y b_z}\right)
+    \label{eq:subgrid_3d_prob}
+\end{equation}
+Every slab boundary is also a row boundary, so $g \leq f$, and the subproblems that cross a slab boundary are a part of those that cross a row boundary. A subproblem is therefore regular with probability $1 - f$, wraps around a row only with probability $f - g$, and wraps around a slab with probability $g$. The average subgrid volume is given by Equation~\eqref{eq:subgrid_3d}.
+\begin{equation}
+    A_3 = (1 - f)\, V_{\mathrm{reg}} + (f - g)\, V_{\mathrm{row}} + g\, V_{\mathrm{slab}}
     \label{eq:subgrid_3d}
 \end{equation}
 
 
-
-
-\begin{figure}[ht]
-    \centering
-    \begin{subfigure}[b]{0.48\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figures/bin_size/subgrid_cuboid_regular.pdf}
-        \caption{Compact subgrid}
-        \label{fig:subgrid_cuboid_regular}
-    \end{subfigure}
-    \hfill
-    \begin{subfigure}[b]{0.48\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figures/bin_size/subgrid_cuboid_wrapping.pdf}
-        \caption{Wrapping subgrid}
-        \label{fig:subgrid_cuboid_wrapping}
-    \end{subfigure}
-    \caption{Points of one subproblem (red) among all points, colored by sorted position.}
-    \label{fig:subgrid_cuboid_examples}
-\end{figure}
-
-Both the maximum subproblem size and the bin dimensions therefore determine the total number of subgrid cells written, but not in the same way. $S_{\max}$ changes the number of subproblems, and with it the number of times the padding $w$ is added. Of the bin dimensions, only $b_x$ acts linearly, contributing the additive slack already seen in Equation~\eqref{eq:subgrid_1d}. The dimensions beyond $x$ do not: a larger $b_y$ makes every subgrid taller, but only the subgrids that do not wrap around become narrower. In three dimensions $b_z$ repeats the pattern one level up: it enlarges the subgrids that wrap along the third dimension, while the others grow in proportion.
-
-
-
-
-
-
-
-
-Table~\ref{tab:subgrid_uniform_exp} compares the total size of all subgrids for uniformly and exponentially distributed points. For exponential points the total is up to $23\%$ smaller, with the largest difference at $S_{\max} = 10{,}000$, and from $S_{\max} = 50{,}000$ on the two are almost equal. The difference comes from the wrapping subgrids, which span the full width of the grid and therefore make up most of the total. A subproblem wraps at every boundary between two bin-rows, unless the row before the boundary holds fewer points than one subproblem. For uniform points, every bin-row of the reference workload holds about $18{,}400$ points. For exponential points, the density at the center of the grid is $\pi$ times the uniform one, so the central rows hold up to about $58{,}000$ points and the outer rows far fewer. As long as $S_{\max}$ is smaller than a uniform row, every row boundary of the uniform points produces its own wrapping subgrid, while the sparse outer rows of the exponential points are covered by subproblems that span several rows and share one subgrid. The larger $S_{\max}$, the more rows count as sparse, so the difference grows. Once $S_{\max}$ exceeds the points of a uniform row, the uniform subproblems also span several rows, every subgrid covers the full width, and the total depends only on the rows covered, not on how the points are distributed. The difference therefore shrinks again and disappears once even the central rows hold fewer points than one subproblem. A model that assumes uniformly distributed points therefore overestimates the total subgrid size of clustered points.
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=\textwidth]{figures/bin_size/subgrid_examples.pdf}
-    \caption{The first three subproblems of $200$ bin-sorted points (red) on a $32 \times 32$ grid with $8 \times 8$ bins and $w = 4$. The first two stay within one bin-row, while the third wraps across a row boundary. Dashed: bounding box of the points; solid: subgrid. All points are colored by their position in the sorted array.}
-    \label{fig:subgrid_examples}
-\end{figure}
 
 
 %\section{Memory Workloads During Spreading}
