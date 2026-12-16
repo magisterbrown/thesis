@@ -99,13 +99,67 @@ Counting operations in this way relates the cost of spreading to the number of m
 
 The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next235}(\sigma N)^d$, where $\mathrm{next235}(x)$ denotes the smallest integer $\geq x$ whose only prime factors are $2$, $3$, and $5$. Rounding up to such a highly composite number ensures the FFT can be decomposed into small radix-2, -3, and -5 butterflies, which most FFT libraries handle efficiently. The FFT of the grid therefore costs an estimated $\mathcal{O}(\tilde{N} \log \tilde{N})$ operations. The precise number depends on the FFT backend and on the cache hierarchy, so the estimate should be treated as a first-order asymptotic guide.
 
-\section{Subgrid Size}
-\label{sec:subgrid_size}
-This section explains how the bin dimensions and the maximum subproblem size determine the size of the subgrids. Every subgrid has to be added back to the fine grid in full, and the subgrids overlap, as Figure~\ref{fig:subgrid_overlap} shows, so a fine grid cell covered by several subgrids is read and written once for each of them. Changing the bin dimensions or $S_{\max}$ changes the area of this overlap, and with it the memory demand of spreading. A model of the subgrid size therefore helps to estimate part of this memory demand before the transform runs.
 
-A subgrid is a cuboid that wraps all the points assigned to its subproblem, padded by the kernel width. The points are only sorted into coarse bins rather than fully by position, and each subproblem is a contiguous run of $S_{\max}$ points from this partially sorted array. The rest of this section shows that the two parameters under consideration act on the subgrid in the same direction: increasing the bin size or decreasing $S_{\max}$ makes the sum of subgrids larger relative to the number of points they hold, so the stage clears and adds back more cells per nonuniform point. Once the subgrids no longer fit in cache, their own cells travel to and from memory as well, so a larger subgrid per point further raises the bandwidth demand of the stage that Section~\ref{sec:memory_bound} identified as its limit.
+\subsection{Subgrid Effects on Performance}
+So spreading is a projection from sparse array of points where coordinates are just values to uniform grid which is represented by a different datastructure where location becomes position in the n dimensional array.
 
-\subsection{Estimating Average Subgrid Size}
+All points are split in batches then each thread grabs batches one by one, resizes speciall buffer vector to an area of subgrid these points are projected and does spreading projection operation. Projection of N points requires kernel area time N reads from and writes to subgrid array. Points are only semi ordered because of bin sort. So this read write pattern is randomized and while subgrid gets processed some of its values are loaded multiple times over unpredictable intervals. If buffer vector excedes cache size some loads from in need to be served from memory. Problem is that subgrid buffer vector can not be set by some parameter, but is determined dynamically from binsize and subgrid size interaction. First parameter is maximum subproblem size it is just a number of points that we grap in a batch, each of these points have coordinates, subgrid should be large enough to wrap around all points in batch and have padding of size w around them. However, global point list is not sorted by location at first. so figure 4.1 shows what happens if we take just fisrt 5 points from such array. then subgrid that wraps them is almost the size of whole result buffer and then it deffineterly does not fit in cache, even though subroblem is very small. 
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.45\textwidth]{figures/bin_size/subgrid_cuboid_unsorted.pdf}
+    \caption{Subgrid of the first five points of an unsorted array (red) on a $32 \times 32$ grid with $w = 4$: the bounding box of the points (dashed), padded by $w/2$ on every side and rounded out to whole cells (solid). All points are colored by their position in the array.}
+    \label{fig:subgrid_cuboid_unsorted}
+\end{figure}
+It creates a need to keep points in the array ordered in such way that points with nearby coordinates are closer to each other, but complete oredering of popints is not necessary, because if subgird fits in cache points can be processed in the random order. Histogram sorting is a perfect algorithm for such sorting. It allows to sorth all values into N bins in a linear time. Figure 4.2 shows how bin sorting looks. Each point in it has a location x, y and color that corresponds to its position in the global array of points. in unsorted case we can see that darker ploint are scattered across whole area while sorting first groups them in a squares towards bottom left and complete sorting makes a complete gradient that increases in the same direaction. Please note that sorting does not change location of any points, all points and white gaps between them are at the same places before and after sorting. Only thing that changes is location in the ordered array. Also, asymptotic computational complexity of sorting is N, but real time it takes depends on number of bins. So having smaller bins increases locality of data but makes sorting slower.
+
+\begin{figure}[ht]
+    \centering
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/binsort_locality/binsort_locality.pdf}
+        \caption{Uniform distribution.}
+        \label{fig:binsort_locality_uniform}
+    \end{subfigure}
+
+    \vspace{0.5em}
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/binsort_locality_exp/binsort_locality_exp.pdf}
+        \caption{Exponential distribution.}
+        \label{fig:binsort_locality_exp}
+    \end{subfigure}
+    \caption{Uniformly and exponentially distributed points at three levels of sorting.}
+    \label{fig:binsort_locality}
+\end{figure} 
+
+Now that we know how sorintg and max subproblem size works. We can analyze sizes of subgrids. Assuming that points are uniformly distributed. figure 4.3 shows subgirds that wrap first 3 subproblems we can see that all of them vary in size first wraps only 2 bins, second already wraps 3 and finally third creates types of larger subgrids where points wrap around dimension boundary. As vector gets resized to wrapping subgird size very large allocation happens that creates many page faults and degrad performance. However, we can not avoid wrapping around completely, because each row has variable number of points. So we can not divede it into subgirds without remainder. Besides wrapping subgird you can see that subgrids 1 and 2 overlap too.  First of all they both include bin 2 and also they both have padding of size w that overlaps over eachother. So total area of all subgrids almost always exceted global gird. Figure 4.4 shows all overlapping subgrids. Extra area on the write back of resutls creates more overhead. So objective to achieve is to have sum of all subgifs as low as possible, while having minimal subproblem size and minimizing the spill into dram. To achieve this objective we need to model overhead of spilling and overlapping area os subgrids, however under interferance from 2 parameter discretezation it is hard to do. Spilling depends on a size of buffers relative to cache size, but exact amount is unpredictable, because depends on micro architecture, while subgrid locations and overlaps depend on point distributions which varies from transform to transform. We identify uniformly random distribution of points as worst case transform, because goal of NUFFT is to save performance by leveraging sparsity and uniformly distributed points do not provide any. To prove this claim We did an experiment by calculating total subgrid area in uniformaly and expoenetially distributed points. Table 4.3 shows that total subgrid size is lower when points have sum clustring like in Exponential distribution than in Uniform. We know that some edge cases exist where ponits are specifically located to maximize subgrid area that are worse than unifrom, but such cases need to be specifically designed and using direct Fourier transform evaluation in quadratic time might be faster in them, thats why it is a job of an engineer to identify if his data is suitable for NUFFT algorithm. Under assumption of unifrom distirbution we can estimate subgrid size overhead. Identyfing lower overhead under other distributions is possible but requries preprocessing that anlayzes data distribution and is left as the future work. 
+
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{rrrrrrr}
+        \toprule
+        & & \multicolumn{2}{c}{Uniform} & \multicolumn{2}{c}{Exponential} & \\
+        \cmidrule(lr){3-4} \cmidrule(lr){5-6}
+        $S_{\max}$ & Subproblems & Total cells & Per point & Total cells & Per point & Difference \\
+        \midrule
+        $1{,}000$ & $33{,}555$ & $3.98 \times 10^{8}$ & $11.88$ & $3.64 \times 10^{8}$ & $10.84$ & $-8.7\%$ \\
+        $2{,}000$ & $16{,}778$ & $3.84 \times 10^{8}$ & $11.45$ & $3.35 \times 10^{8}$ & $9.97$ & $-12.9\%$ \\
+        $5{,}000$ & $6{,}711$ & $3.53 \times 10^{8}$ & $10.53$ & $2.90 \times 10^{8}$ & $8.63$ & $-18.0\%$ \\
+        $10{,}000$ & $3{,}356$ & $3.05 \times 10^{8}$ & $9.10$ & $2.35 \times 10^{8}$ & $7.01$ & $-23.0\%$ \\
+        $20{,}000$ & $1{,}678$ & $2.12 \times 10^{8}$ & $6.33$ & $1.80 \times 10^{8}$ & $5.36$ & $-15.3\%$ \\
+        $50{,}000$ & $672$ & $1.17 \times 10^{8}$ & $3.49$ & $1.17 \times 10^{8}$ & $3.48$ & $-0.2\%$ \\
+        $100{,}000$ & $336$ & $8.51 \times 10^{7}$ & $2.54$ & $8.51 \times 10^{7}$ & $2.54$ & $0.0\%$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Total size of all subgrids of the reference workload (Table~\ref{tab:reference_transform}) with $\sigma = 1.25$, $w = 10$, a fine grid of $7{,}290 \times 7{,}290$ cells and the default bins of $16 \times 4$ cells, for uniformly and exponentially distributed points, averaged over ten point sets. The difference is that of the exponential total relative to the uniform one. Computed by applying the bin sort, the division into subproblems and the subgrid bounds of FINUFFT to the generated points, without running the transform.}
+    \label{tab:subgrid_uniform_exp}
+\end{table}
+
+
+
+
+\section{Estimating Average Subgrid Size}
 
 For uniformly distributed points, the average subgrid size can be estimated from the maximum subproblem size, the bin dimensions and the density. The one-dimensional formula is the simplest to derive. Write $\tilde{N}$ for the number of cells of the fine grid, $\rho = M/\tilde{N}$ for the average number of points per cell, $b$ for the bin size in cells, and $w$ for the kernel width. Bin sorting places on average $\rho b$ points in each bin and orders the array by bin, but leaves the points within a bin in arbitrary order, so a subproblem built from a contiguous run of $S_{\max}$ points may draw them from anywhere inside the bins that run touches. Its bounding interval is therefore the union of those bins rather than the span of the points themselves. The run consumes $S_{\max} / (\rho b)$ bins' worth of points and starts at an arbitrary offset inside the first of them, so the average number of bins it touches, $n_b$, is given by Equation~\eqref{eq:subgrid_bins}.
 \begin{equation}
@@ -159,6 +213,7 @@ Every subproblem then falls into exactly one of three cases, and since $q \leq r
 
 
 
+
 \begin{figure}[ht]
     \centering
     \begin{subfigure}[b]{0.48\textwidth}
@@ -179,115 +234,126 @@ Every subproblem then falls into exactly one of three cases, and since $q \leq r
 \end{figure}
 
 Both the maximum subproblem size and the bin dimensions therefore determine the total number of subgrid cells written, but not in the same way. $S_{\max}$ changes the number of subproblems, and with it the number of times the padding $w$ is added. Of the bin dimensions, only $b_x$ acts linearly, contributing the additive slack already seen in Equation~\eqref{eq:subgrid_1d}. The dimensions beyond $x$ do not: a larger $b_y$ makes every subgrid taller, but only the subgrids that do not wrap around become narrower. In three dimensions $b_z$ repeats the pattern one level up: it enlarges the subgrids that wrap along the third dimension, while the others grow in proportion.
-\section{Memory Workloads During Spreading}
-The bin dimensions and the maximum subproblem size change the memory demand of spreading, but leave its arithmetic demand almost the same, because the kernel of every point is evaluated and written to the same $w^d$ cells whatever their values. The configuration with the minimal memory demand should therefore provide optimal performance. Four steps of spreading create most of the memory demand for each batch of nonuniform points: gathering, clearing, spreading kernel evaluation and adding. Very small transforms that fit entirely in cache produce almost no memory traffic, but larger transforms follow this pattern. Gathering and adding are the first and the last step of processing a batch, and they always generate memory requests. The number of loads the gathering step performs stays constant, while the number of stores the adding step performs varies. The clearing and spreading kernel evaluation steps, in contrast, only operate on the data of the batch, so if the input and result buffers fit in cache, none of their memory requests spill to main memory. This matters most for the spreading kernel evaluation, which issues most of the loads and stores of spreading (Table~\ref{tab:spread_steps}), but with the right parameters they can be served from the cache hierarchy. The model below estimates both the overhead reads and writes of the adding step and the spill from cache during the other steps, so that the configuration with the minimal memory demand can be found.
-
-\subsection{Spreading Algorithm Analysis}
-This subsection explains the memory operations of each step and then estimates the memory demand per nonuniform point.
-\begin{enumerate}
-    \item \emph{Gathering.} The $d$ coordinates and the strength of a point are loaded into a staging buffer. If the buffer does not fit in cache, its lines from the previous subproblem have to be loaded before they are overwritten, and the new writes into it are evicted to memory;
-
-    \item \emph{Clearing.} This step clears the subgrid, a second buffer that stores the results of the subproblem. If the subgrid is larger than the cache, part of it spills to main memory after clearing and has to be loaded back;
-
-    \item \emph{Spreading kernel evaluation.} The points are fetched from the staging buffer, and the results are written to the subgrid;
-
-    \item \emph{Adding.} Finally, the whole subgrid is added to the fine grid.
-\end{enumerate}
-
-The memory demand can be split into a part that depends on the cache size and a part that does not. 
-
-The cache-independent memory demand comes from the first and the last step. In the \emph{Gathering} step, each point loads $d + 2$ floating-point values, its $d$ coordinates and the real and imaginary parts of its strength. In the \emph{Adding} step, the part of the fine grid that the subgrid covers is read and written back, $\lambda$ reads and $\lambda$ writes per point, where $\lambda$ is the number of floating-point values of the subgrid per point, two for each complex cell. With $A_d(S_{\max})$ the mean subgrid size of Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}, it is given by Equation~\eqref{eq:traffic_terms}.
-\begin{equation}
-    \lambda = \frac{2\,A_d(S_{\max})}{S_{\max}}
-    \label{eq:traffic_terms}
-\end{equation}
 
 
-The cache-dependent memory demand is calculated in two steps. First, the memory operations of each step are counted per point, assuming that they all miss the cache. The \emph{Gathering} step writes the point into the staging buffer, whose lines are fetched before they are overwritten, which costs $d + 2$ reads and $d + 2$ writes, one for each floating-point value of the point. The \emph{Clearing} step fetches the subgrid lines and writes them back cleared, $\lambda$ reads and $\lambda$ writes. The \emph{Spreading kernel evaluation} step reads the point back from the staging buffer and fetches and writes back the $u$ unique subgrid values its kernel covers, $(d + 2) + u$ reads and $u$ writes. The number of unique values $u$ is given by Equation~\eqref{eq:traffic_u}.
-\begin{equation}
-    u = \frac{2\,w^d}{1+\rho\,w^d}
-    \label{eq:traffic_u}
-\end{equation}
-The kernel of one point covers $w^d$ cells, but at density $\rho$ the kernels of neighboring points overlap, so a line fetched for one point is reused by the following ones; the factor $1/(1+\rho\,w^d)$ counts only the cells that are new to each point. At low density $u$ approaches the $2\,w^d$ values of the full kernel, and at high density it approaches $2/\rho$, the values of the fine-grid cells per point. The \emph{Adding} step reads the finished subgrid back, and its modified lines are written back to memory when they are evicted, $\lambda$ reads and $\lambda$ writes. In total, the staging buffer accounts for $2(d + 2)$ reads and $d + 2$ writes per point, and the subgrid for $2\lambda + u$ reads and $2\lambda + u$ writes.
 
-Second, the share of these reads and writes that actually miss the cache is estimated. A subproblem uses two buffers, the subgrid and the staging buffer of its points, and the fraction of misses is estimated from the size of each buffer relative to the cache. If a buffer is at least twice as large as the thread's share of the L3 cache, $C_3$, all its memory operations are assumed to miss. Below that size, the gradual rise in memory operations is estimated by log-linear interpolation between the size at which the buffer starts to spill and twice $C_3$, with the buffer sizes given in bytes and $\texttt{sizeof(PREC)}$ the size of one floating-point number, $4$ bytes in single and $8$ bytes in double precision. With $\mathrm{ramp}(x; a, c) = \min\bigl(1, \max(0, \ln(x/a) / \ln(c/a))\bigr)$, the fractions of misses are given by Equation~\eqref{eq:traffic_ramps}.
-\begin{equation}
-    \begin{aligned}
-        h_{\mathrm{sub}} &= \mathrm{ramp}\Bigl(2\,\texttt{sizeof(PREC)}\, A_d(S_{\max});\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr) \\
-        h_{\mathrm{buf}} &= \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr)
-    \end{aligned}
-    \label{eq:traffic_ramps}
-\end{equation}
-Both buffers start to spill at half of $C_3$. 
 
-Finally, the memory demand of the spreading stage is estimated by adding the cache-independent operations to the cache-dependent ones, each multiplied by the fraction of its buffer that spills. This gives the numbers of DRAM lines read and written per point in Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, where the factor $\texttt{sizeof(PREC)}/64$ converts floating-point values into $64$-byte cache lines.
-\begin{align}
-    \mathrm{reads}  &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2) + 2(d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr) \label{eq:spread_reads}\\
-    \mathrm{writes} &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr) \label{eq:spread_writes}
-\end{align}
 
-\subsection{The Current Heuristic}
-The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\text{thr}}$ in two and three dimensions, and to the minimum of $10^4$ and $M/n_{\text{thr}}$ in one. These constants are suboptimal, because a fixed number of points need not land on the balance point that minimizes memory demand. 
-\section{Bin Size}
 
-Before spreading, FINUFFT sorts all points into bins with an incomplete histogram sort. Sorting is incomplete in the sense that points are grouped into bins but left in arbitrary order within a bin, which is enough to give the spreader most of the cache locality of a full sort at a fraction of its cost: the histogram sort runs in $O(n)$ time and $O(n_{\mathrm{bins}})$ space, against $O(n \log n)$ for a comparison sort. Figure~\ref{fig:binsort_locality} shows three levels of sorting applied to the same point set -- none at all, coarse bins and FINUFFT's default bins -- with each point colored by its position in the array the spreader then reads.
 
-By default, FINUFFT uses boxes of $16$ grid points along the fast $x$ axis and, in two or three dimensions, $4$ points along the slower $y$ and $z$ axes. These sizes are fixed in the library, but nothing about the algorithm requires them, and the rest of this section measures what they cost.
-\subsection{Effect of the Bin Dimensions on Memory Traffic}
 
-The bin size pulls the two stages in opposite directions. In the spreading stage a smaller bin means a smaller subgrid: the bin enters Equation~\eqref{eq:subgrid_1d} through the slack term $b$, paid once per subgrid, and Equations~\eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} in the same way through the bin rows, so with smaller bins each point brings fewer subgrid cells with it and the adding step moves less data. The sort pays for this. The number of bins the grid is cut into is given by Equation~\eqref{eq:nbins}.
-\begin{equation}
-    n_{\mathrm{bins}} = \prod_{i=1}^{d} \bigl(\lfloor N_i / b_i \rfloor + 1\bigr)
-    \label{eq:nbins}
-\end{equation}
-Halving every side of a bin therefore multiplies their number by $2^d$. Each of the $n_t$ threads of the sort keeps a private histogram of $n_{\mathrm{bins}}$ four-byte counters and goes over its share of the points twice: a counting pass that increments the counter of each point's bin, and a placement pass that writes the point's index to the next free slot of that bin in the output array \texttt{ret}. The bins of consecutive points are random, so both passes touch the histogram at random. When the histogram no longer fits in the thread's share of the L3 cache, counters are evicted before they are used again, and the number of memory requests grows. On the reference workload the default $16 \times 4$ bins cut the $6{,}750^2$ fine grid into $712{,}000$ bins, a histogram of $2.85$\,MB per thread against $C_3 = 2.5$\,MB on $20$ threads, so the sort is already past that point.
-
-The traffic can be estimated in the same terms as that of the spreading stage. Because the bins of consecutive points are random, every counter line is equally likely to be needed next. While the histogram fits in the thread's share of the cache every counter access hits. Once it does not, a counter access misses with probability $P_{\mathrm{count}}$ in the counting pass and $P_{\mathrm{place}}$ in the placement pass, as given in Equation~\eqref{eq:sort_counts_miss}.
-\begin{equation}
-    P_{\mathrm{count}} = \max\Bigl(0,\ 1 - \frac{C_3}{4\,n_{\mathrm{bins}}}\Bigr), \qquad
-    P_{\mathrm{place}} = \max\Bigl(0,\ 1 - \frac{C_3}{64\,\min\bigl(n_{\mathrm{bins}},\ M/(8 n_t)\bigr) + 4\,n_{\mathrm{bins}}}\Bigr)
-    \label{eq:sort_counts_miss}
-\end{equation}
-In the placement pass the thread keeps, besides its histogram, one partly filled $64$-byte line of \texttt{ret} open for every bin, but never more lines than its share of \texttt{ret} holds, $M/(8 n_t)$, since each line takes eight indices.
-Leaving out the compulsory traffic, which is the same for every bin size -- the coordinates read once by each pass and one line of \texttt{ret} written for every eight points -- and adding the passes that clear the histograms and turn them into offsets, the bin-dependent traffic of the sort in lines per nonuniform point is given by Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}.
-\begin{align}
-    \mathrm{reads}  &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M} \label{eq:sort_reads}\\
-    \mathrm{writes} &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M}\label{eq:sort_writes}
-\end{align}
-Each term belongs to one step of the sort:
-\begin{enumerate}
-    \item \emph{Clearing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads;
-    \item \emph{Counting pass.} Once the counter histogram no longer fits in cache, the counter line is fetched from memory and later written back ($P_{\mathrm{count}}$ reads and writes);
-    \item \emph{Prefix sum.} The counters are turned into the offset at which each bin starts in \texttt{ret}, reading and writing the histogram once more, another $n_t n_{\mathrm{bins}}/(16 M)$ lines per point. Together the two steps give the last term of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes};
-    \item \emph{Placement pass.} The coordinates are read again, the offset of the point's bin is read and advanced ($P_{\mathrm{place}}$ reads and writes), and the point's index is written into the open line of its bin in \texttt{ret}. One line of \texttt{ret} is written for every eight points; if the open line was evicted before it was full, it must be fetched again and written back once more (another $P_{\mathrm{place}}$ reads and writes).
-\end{enumerate}
-A bin size therefore trades the traffic of the adding step in Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, which falls as the bins shrink, against the sort traffic of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, which rises.
-
+Table~\ref{tab:subgrid_uniform_exp} compares the total size of all subgrids for uniformly and exponentially distributed points. For exponential points the total is up to $23\%$ smaller, with the largest difference at $S_{\max} = 10{,}000$, and from $S_{\max} = 50{,}000$ on the two are almost equal. The difference comes from the wrapping subgrids, which span the full width of the grid and therefore make up most of the total. A subproblem wraps at every boundary between two bin-rows, unless the row before the boundary holds fewer points than one subproblem. For uniform points, every bin-row of the reference workload holds about $18{,}400$ points. For exponential points, the density at the center of the grid is $\pi$ times the uniform one, so the central rows hold up to about $58{,}000$ points and the outer rows far fewer. As long as $S_{\max}$ is smaller than a uniform row, every row boundary of the uniform points produces its own wrapping subgrid, while the sparse outer rows of the exponential points are covered by subproblems that span several rows and share one subgrid. The larger $S_{\max}$, the more rows count as sparse, so the difference grows. Once $S_{\max}$ exceeds the points of a uniform row, the uniform subproblems also span several rows, every subgrid covers the full width, and the total depends only on the rows covered, not on how the points are distributed. The difference therefore shrinks again and disappears once even the central rows hold fewer points than one subproblem. A model that assumes uniformly distributed points therefore overestimates the total subgrid size of clustered points.
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=\textwidth]{figures/binsort_locality/binsort_locality.pdf}
-    \caption{The same points at three levels of sorting.}
-    \label{fig:binsort_locality}
+    \includegraphics[width=\textwidth]{figures/bin_size/subgrid_examples.pdf}
+    \caption{The first three subproblems of $200$ bin-sorted points (red) on a $32 \times 32$ grid with $8 \times 8$ bins and $w = 4$. The first two stay within one bin-row, while the third wraps across a row boundary. Dashed: bounding box of the points; solid: subgrid. All points are colored by their position in the sorted array.}
+    \label{fig:subgrid_examples}
 \end{figure}
 
-\subsection{Other Limits on the Bin Dimensions}
-\label{sec:bin_limits}
 
-Two further limits restrict which bins are worth considering. The first is their shape, which should follow the order of the dimensions in memory, $b_x \ge b_y \ge b_z$. Sorted points are stored in $x$-major order, so keeping the bins widest along the $x$ axis allows the prefetcher to find longer contiguous chunks in memory.
-
-The second limit is the cache. Points keep an arbitrary order inside a bin, so while the points of one bin are spread, the kernel's writes scatter over the whole region the bin covers, padded by the kernel width on every side so that a point at the edge can deposit its full $w^d$ neighborhood. That region takes the number of bytes given in Equation~\eqref{eq:padded_bin}.
-\begin{equation}
-    (b_x + w)(b_y + w)(b_z + w) \cdot 2\,\texttt{sizeof(PREC)} \ \text{bytes}
-    \label{eq:padded_bin}
-\end{equation}
-It is written repeatedly as the bin is consumed, so spreading slows once it no longer fits in the L1 data cache (Section~\ref{sec:eval_bins}). A bin is therefore only allowed to grow while the padded region of Equation~\eqref{eq:padded_bin} stays within $0.9$ of L1d, which leaves room for the kernel values and the staging buffer the stage also keeps in L1. 
-\section{Parameter Selection Algorithm}
-\label{sec:selection_algorithm}
-The estimates of this chapter combine into a procedure that chooses the bin dimensions and $S_{\max}$ for a given transform before it runs. Its inputs are the dimension $d$, the precision, the fine grid $N_1 \times \dots \times N_d$, the number of points $M$, the number of threads $n_{\mathrm{thr}}$, the kernel width $w$, and the sizes of the L1d, L2 and L3 caches. It assumes uniformly distributed points and needs no measurement of the input.
-\begin{enumerate}
-    \item \emph{Candidate bins.} Take powers of two, $b_x \in \{16, \dots, 2{,}048\}$ and $b_y, b_z \in \{4, \dots, 64\}$, and keep those with $b_x \ge b_y \ge b_z$ whose padded region, Equation~\eqref{eq:padded_bin}, fits in $0.9$ of L1d. The library default, $16 \times 4 \times 4$, is the smallest bin allowed in every dimension; if no candidate fits, the default is the only one;
-    \item \emph{Candidate subproblem sizes.} Take $40$ values of $S_{\max}$ spaced logarithmically up to $M / n_{\mathrm{thr}}$, so that every thread receives at least one subproblem, and keep those of at least $2{,}500$ points, below which the subgrid of a subproblem is mostly padding;
-    \item \emph{Estimate.} For every pair, calculate the number of DRAM requests per point of the bin sort, Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, and of the spreading stage, Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}; 
-    \item \emph{Choose} the pair with the fewest DRAM requests.
-\end{enumerate}
-The search evaluates at most a few hundred closed-form expressions and takes well under a millisecond, which is negligible against the plan and the transform. Because the spreading stage is limited by memory bandwidth above about ten threads (Section~\ref{sec:memory_bound}), minimizing the lines moved is a proxy for minimizing time there.
+%\section{Memory Workloads During Spreading}
+%The bin dimensions and the maximum subproblem size change the memory demand of spreading, but leave its arithmetic demand almost the same, because the kernel of every point is evaluated and written to the same $w^d$ cells whatever their values. The configuration with the minimal memory demand should therefore provide optimal performance. Four steps of spreading create most of the memory demand for each batch of nonuniform points: gathering, clearing, spreading kernel evaluation and adding. Very small transforms that fit entirely in cache produce almost no memory traffic, but larger transforms follow this pattern. Gathering and adding are the first and the last step of processing a batch, and they always generate memory requests. The number of loads the gathering step performs stays constant, while the number of stores the adding step performs varies. The clearing and spreading kernel evaluation steps, in contrast, only operate on the data of the batch, so if the input and result buffers fit in cache, none of their memory requests spill to main memory. This matters most for the spreading kernel evaluation, which issues most of the loads and stores of spreading (Table~\ref{tab:spread_steps}), but with the right parameters they can be served from the cache hierarchy. The model below estimates both the overhead reads and writes of the adding step and the spill from cache during the other steps, so that the configuration with the minimal memory demand can be found.
+%
+%\subsection{Spreading Algorithm Analysis}
+%This subsection explains the memory operations of each step and then estimates the memory demand per nonuniform point.
+%\begin{enumerate}
+%    \item \emph{Gathering.} The $d$ coordinates and the strength of a point are loaded into a staging buffer. If the buffer does not fit in cache, its lines from the previous subproblem have to be loaded before they are overwritten, and the new writes into it are evicted to memory;
+%
+%    \item \emph{Clearing.} This step clears the subgrid, a second buffer that stores the results of the subproblem. If the subgrid is larger than the cache, part of it spills to main memory after clearing and has to be loaded back;
+%
+%    \item \emph{Spreading kernel evaluation.} The points are fetched from the staging buffer, and the results are written to the subgrid;
+%
+%    \item \emph{Adding.} Finally, the whole subgrid is added to the fine grid.
+%\end{enumerate}
+%
+%The memory demand can be split into a part that depends on the cache size and a part that does not. 
+%
+%The cache-independent memory demand comes from the first and the last step. In the \emph{Gathering} step, each point loads $d + 2$ floating-point values, its $d$ coordinates and the real and imaginary parts of its strength. In the \emph{Adding} step, the part of the fine grid that the subgrid covers is read and written back, $\lambda$ reads and $\lambda$ writes per point, where $\lambda$ is the number of floating-point values of the subgrid per point, two for each complex cell. With $A_d(S_{\max})$ the mean subgrid size of Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}, it is given by Equation~\eqref{eq:traffic_terms}.
+%\begin{equation}
+%    \lambda = \frac{2\,A_d(S_{\max})}{S_{\max}}
+%    \label{eq:traffic_terms}
+%\end{equation}
+%
+%
+%The cache-dependent memory demand is calculated in two steps. First, the memory operations of each step are counted per point, assuming that they all miss the cache. The \emph{Gathering} step writes the point into the staging buffer, whose lines are fetched before they are overwritten, which costs $d + 2$ reads and $d + 2$ writes, one for each floating-point value of the point. The \emph{Clearing} step fetches the subgrid lines and writes them back cleared, $\lambda$ reads and $\lambda$ writes. The \emph{Spreading kernel evaluation} step reads the point back from the staging buffer and fetches and writes back the $u$ unique subgrid values its kernel covers, $(d + 2) + u$ reads and $u$ writes. The number of unique values $u$ is given by Equation~\eqref{eq:traffic_u}.
+%\begin{equation}
+%    u = \frac{2\,w^d}{1+\rho\,w^d}
+%    \label{eq:traffic_u}
+%\end{equation}
+%The kernel of one point covers $w^d$ cells, but at density $\rho$ the kernels of neighboring points overlap, so a line fetched for one point is reused by the following ones; the factor $1/(1+\rho\,w^d)$ counts only the cells that are new to each point. At low density $u$ approaches the $2\,w^d$ values of the full kernel, and at high density it approaches $2/\rho$, the values of the fine-grid cells per point. The \emph{Adding} step reads the finished subgrid back, and its modified lines are written back to memory when they are evicted, $\lambda$ reads and $\lambda$ writes. In total, the staging buffer accounts for $2(d + 2)$ reads and $d + 2$ writes per point, and the subgrid for $2\lambda + u$ reads and $2\lambda + u$ writes.
+%
+%Second, the share of these reads and writes that actually miss the cache is estimated. A subproblem uses two buffers, the subgrid and the staging buffer of its points, and the fraction of misses is estimated from the size of each buffer relative to the cache. If a buffer is at least twice as large as the thread's share of the L3 cache, $C_3$, all its memory operations are assumed to miss. Below that size, the gradual rise in memory operations is estimated by log-linear interpolation between the size at which the buffer starts to spill and twice $C_3$, with the buffer sizes given in bytes and $\texttt{sizeof(PREC)}$ the size of one floating-point number, $4$ bytes in single and $8$ bytes in double precision. With $\mathrm{ramp}(x; a, c) = \min\bigl(1, \max(0, \ln(x/a) / \ln(c/a))\bigr)$, the fractions of misses are given by Equation~\eqref{eq:traffic_ramps}.
+%\begin{equation}
+%    \begin{aligned}
+%        h_{\mathrm{sub}} &= \mathrm{ramp}\Bigl(2\,\texttt{sizeof(PREC)}\, A_d(S_{\max});\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr) \\
+%        h_{\mathrm{buf}} &= \mathrm{ramp}\Bigl((d + 2)\,\texttt{sizeof(PREC)}\, S_{\max};\ \tfrac{1}{2} C_3,\ 2\, C_3\Bigr)
+%    \end{aligned}
+%    \label{eq:traffic_ramps}
+%\end{equation}
+%Both buffers start to spill at half of $C_3$. 
+%
+%Finally, the memory demand of the spreading stage is estimated by adding the cache-independent operations to the cache-dependent ones, each multiplied by the fraction of its buffer that spills. This gives the numbers of DRAM lines read and written per point in Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, where the factor $\texttt{sizeof(PREC)}/64$ converts floating-point values into $64$-byte cache lines.
+%\begin{align}
+%    \mathrm{reads}  &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2) + 2(d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr) \label{eq:spread_reads}\\
+%    \mathrm{writes} &= \frac{\texttt{sizeof(PREC)}}{64}\Bigl((d + 2)\, h_{\mathrm{buf}} + (2\lambda + u)\, h_{\mathrm{sub}} + \lambda\Bigr) \label{eq:spread_writes}
+%\end{align}
+%
+%\subsection{The Current Heuristic}
+%The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\text{thr}}$ in two and three dimensions, and to the minimum of $10^4$ and $M/n_{\text{thr}}$ in one. These constants are suboptimal, because a fixed number of points need not land on the balance point that minimizes memory demand. 
+%\section{Bin Size}
+%
+%Before spreading, FINUFFT sorts all points into bins with an incomplete histogram sort. Sorting is incomplete in the sense that points are grouped into bins but left in arbitrary order within a bin, which is enough to give the spreader most of the cache locality of a full sort at a fraction of its cost: the histogram sort runs in $O(n)$ time and $O(n_{\mathrm{bins}})$ space, against $O(n \log n)$ for a comparison sort. Figure~\ref{fig:binsort_locality} shows three levels of sorting applied to the same point set -- none at all, coarse bins and FINUFFT's default bins -- with each point colored by its position in the array the spreader then reads.
+%
+%By default, FINUFFT uses boxes of $16$ grid points along the fast $x$ axis and, in two or three dimensions, $4$ points along the slower $y$ and $z$ axes. These sizes are fixed in the library, but nothing about the algorithm requires them, and the rest of this section measures what they cost.
+%\subsection{Effect of the Bin Dimensions on Memory Traffic}
+%
+%The bin size pulls the two stages in opposite directions. In the spreading stage a smaller bin means a smaller subgrid: the bin enters Equation~\eqref{eq:subgrid_1d} through the slack term $b$, paid once per subgrid, and Equations~\eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} in the same way through the bin rows, so with smaller bins each point brings fewer subgrid cells with it and the adding step moves less data. The sort pays for this. The number of bins the grid is cut into is given by Equation~\eqref{eq:nbins}.
+%\begin{equation}
+%    n_{\mathrm{bins}} = \prod_{i=1}^{d} \bigl(\lfloor N_i / b_i \rfloor + 1\bigr)
+%    \label{eq:nbins}
+%\end{equation}
+%Halving every side of a bin therefore multiplies their number by $2^d$. Each of the $n_t$ threads of the sort keeps a private histogram of $n_{\mathrm{bins}}$ four-byte counters and goes over its share of the points twice: a counting pass that increments the counter of each point's bin, and a placement pass that writes the point's index to the next free slot of that bin in the output array \texttt{ret}. The bins of consecutive points are random, so both passes touch the histogram at random. When the histogram no longer fits in the thread's share of the L3 cache, counters are evicted before they are used again, and the number of memory requests grows. On the reference workload the default $16 \times 4$ bins cut the $6{,}750^2$ fine grid into $712{,}000$ bins, a histogram of $2.85$\,MB per thread against $C_3 = 2.5$\,MB on $20$ threads, so the sort is already past that point.
+%
+%The traffic can be estimated in the same terms as that of the spreading stage. Because the bins of consecutive points are random, every counter line is equally likely to be needed next. While the histogram fits in the thread's share of the cache every counter access hits. Once it does not, a counter access misses with probability $P_{\mathrm{count}}$ in the counting pass and $P_{\mathrm{place}}$ in the placement pass, as given in Equation~\eqref{eq:sort_counts_miss}.
+%\begin{equation}
+%    P_{\mathrm{count}} = \max\Bigl(0,\ 1 - \frac{C_3}{4\,n_{\mathrm{bins}}}\Bigr), \qquad
+%    P_{\mathrm{place}} = \max\Bigl(0,\ 1 - \frac{C_3}{64\,\min\bigl(n_{\mathrm{bins}},\ M/(8 n_t)\bigr) + 4\,n_{\mathrm{bins}}}\Bigr)
+%    \label{eq:sort_counts_miss}
+%\end{equation}
+%In the placement pass the thread keeps, besides its histogram, one partly filled $64$-byte line of \texttt{ret} open for every bin, but never more lines than its share of \texttt{ret} holds, $M/(8 n_t)$, since each line takes eight indices.
+%Leaving out the compulsory traffic, which is the same for every bin size -- the coordinates read once by each pass and one line of \texttt{ret} written for every eight points -- and adding the passes that clear the histograms and turn them into offsets, the bin-dependent traffic of the sort in lines per nonuniform point is given by Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}.
+%\begin{align}
+%    \mathrm{reads}  &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M} \label{eq:sort_reads}\\
+%    \mathrm{writes} &= P_{\mathrm{count}} + 2 P_{\mathrm{place}} + \frac{n_t\, n_{\mathrm{bins}}}{8\,M}\label{eq:sort_writes}
+%\end{align}
+%Each term belongs to one step of the sort:
+%\begin{enumerate}
+%    \item \emph{Clearing.} Each thread clears its histogram of $n_{\mathrm{bins}}$ counters, fetching and writing $n_t n_{\mathrm{bins}}/(16 M)$ lines per point over all threads;
+%    \item \emph{Counting pass.} Once the counter histogram no longer fits in cache, the counter line is fetched from memory and later written back ($P_{\mathrm{count}}$ reads and writes);
+%    \item \emph{Prefix sum.} The counters are turned into the offset at which each bin starts in \texttt{ret}, reading and writing the histogram once more, another $n_t n_{\mathrm{bins}}/(16 M)$ lines per point. Together the two steps give the last term of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes};
+%    \item \emph{Placement pass.} The coordinates are read again, the offset of the point's bin is read and advanced ($P_{\mathrm{place}}$ reads and writes), and the point's index is written into the open line of its bin in \texttt{ret}. One line of \texttt{ret} is written for every eight points; if the open line was evicted before it was full, it must be fetched again and written back once more (another $P_{\mathrm{place}}$ reads and writes).
+%\end{enumerate}
+%A bin size therefore trades the traffic of the adding step in Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, which falls as the bins shrink, against the sort traffic of Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, which rises.
+%
+%
+%\subsection{Other Limits on the Bin Dimensions}
+%\label{sec:bin_limits}
+%
+%Two further limits restrict which bins are worth considering. The first is their shape, which should follow the order of the dimensions in memory, $b_x \ge b_y \ge b_z$. Sorted points are stored in $x$-major order, so keeping the bins widest along the $x$ axis allows the prefetcher to find longer contiguous chunks in memory.
+%
+%The second limit is the cache. Points keep an arbitrary order inside a bin, so while the points of one bin are spread, the kernel's writes scatter over the whole region the bin covers, padded by the kernel width on every side so that a point at the edge can deposit its full $w^d$ neighborhood. That region takes the number of bytes given in Equation~\eqref{eq:padded_bin}.
+%\begin{equation}
+%    (b_x + w)(b_y + w)(b_z + w) \cdot 2\,\texttt{sizeof(PREC)} \ \text{bytes}
+%    \label{eq:padded_bin}
+%\end{equation}
+%It is written repeatedly as the bin is consumed, so spreading slows once it no longer fits in the L1 data cache (Section~\ref{sec:eval_bins}). A bin is therefore only allowed to grow while the padded region of Equation~\eqref{eq:padded_bin} stays within $0.9$ of L1d, which leaves room for the kernel values and the staging buffer the stage also keeps in L1. 
+%\section{Parameter Selection Algorithm}
+%\label{sec:selection_algorithm}
+%The estimates of this chapter combine into a procedure that chooses the bin dimensions and $S_{\max}$ for a given transform before it runs. Its inputs are the dimension $d$, the precision, the fine grid $N_1 \times \dots \times N_d$, the number of points $M$, the number of threads $n_{\mathrm{thr}}$, the kernel width $w$, and the sizes of the L1d, L2 and L3 caches. It assumes uniformly distributed points and needs no measurement of the input.
+%\begin{enumerate}
+%    \item \emph{Candidate bins.} Take powers of two, $b_x \in \{16, \dots, 2{,}048\}$ and $b_y, b_z \in \{4, \dots, 64\}$, and keep those with $b_x \ge b_y \ge b_z$ whose padded region, Equation~\eqref{eq:padded_bin}, fits in $0.9$ of L1d. The library default, $16 \times 4 \times 4$, is the smallest bin allowed in every dimension; if no candidate fits, the default is the only one;
+%    \item \emph{Candidate subproblem sizes.} Take $40$ values of $S_{\max}$ spaced logarithmically up to $M / n_{\mathrm{thr}}$, so that every thread receives at least one subproblem, and keep those of at least $2{,}500$ points, below which the subgrid of a subproblem is mostly padding;
+%    \item \emph{Estimate.} For every pair, calculate the number of DRAM requests per point of the bin sort, Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, and of the spreading stage, Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}; 
+%    \item \emph{Choose} the pair with the fewest DRAM requests.
+%\end{enumerate}
+%The search evaluates at most a few hundred closed-form expressions and takes well under a millisecond, which is negligible against the plan and the transform. Because the spreading stage is limited by memory bandwidth above about ten threads (Section~\ref{sec:memory_bound}), minimizing the lines moved is a proxy for minimizing time there.
