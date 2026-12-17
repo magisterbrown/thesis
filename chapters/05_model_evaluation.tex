@@ -200,6 +200,29 @@ Each dimensionality is evaluated separately, since each has its own formula: Tab
     \label{tab:subgrid_pred}
 \end{table}
 
+The model assumes uniformly distributed points. To see how clustering changes the subgrid size, Table~\ref{tab:subgrid_uniform_exp} compares the total size of all subgrids for uniformly and exponentially distributed points, computed for the reference workload with $\sigma = 1.25$ by applying the bin sort, the division into subproblems and the subgrid bounds of FINUFFT to generated points, without running the transform. For exponential points the total is up to $23\%$ smaller, with the largest difference at $S_{\max} = 10{,}000$, and from $S_{\max} = 50{,}000$ on the two are almost equal. The difference comes from the wrapping subgrids, which span the full width of the grid and therefore make up most of the total. A subproblem wraps at every boundary between two bin-rows, unless the row before the boundary holds fewer points than one subproblem. For uniform points, every bin-row of the reference workload holds about $18{,}400$ points. For exponential points, the density at the center of the grid is $\pi$ times the uniform one, so the central rows hold up to about $58{,}000$ points and the outer rows far fewer. As long as $S_{\max}$ is smaller than a uniform row, every row boundary of the uniform points produces its own wrapping subgrid, while the sparse outer rows of the exponential points are covered by subproblems that span several rows and share one subgrid. The larger $S_{\max}$, the more rows count as sparse, so the difference grows. Once $S_{\max}$ exceeds the points of a uniform row, the uniform subproblems also span several rows, every subgrid covers the full width, and the total depends only on the rows covered, not on how the points are distributed. The difference therefore shrinks again and disappears once even the central rows hold fewer points than one subproblem. A model that assumes uniformly distributed points therefore overestimates the total subgrid size of clustered points.
+\begin{table}[ht]
+    \centering
+    \small
+    \begin{tabular}{rrrrrrr}
+        \toprule
+        & & \multicolumn{2}{c}{Uniform} & \multicolumn{2}{c}{Exponential} & \\
+        \cmidrule(lr){3-4} \cmidrule(lr){5-6}
+        $S_{\max}$ & Subproblems & Total cells & Per point & Total cells & Per point & Difference \\
+        \midrule
+        $1{,}000$ & $33{,}555$ & $3.98 \times 10^{8}$ & $11.88$ & $3.64 \times 10^{8}$ & $10.84$ & $-8.7\%$ \\
+        $2{,}000$ & $16{,}778$ & $3.84 \times 10^{8}$ & $11.45$ & $3.35 \times 10^{8}$ & $9.97$ & $-12.9\%$ \\
+        $5{,}000$ & $6{,}711$ & $3.53 \times 10^{8}$ & $10.53$ & $2.90 \times 10^{8}$ & $8.63$ & $-18.0\%$ \\
+        $10{,}000$ & $3{,}356$ & $3.05 \times 10^{8}$ & $9.10$ & $2.35 \times 10^{8}$ & $7.01$ & $-23.0\%$ \\
+        $20{,}000$ & $1{,}678$ & $2.12 \times 10^{8}$ & $6.33$ & $1.80 \times 10^{8}$ & $5.36$ & $-15.3\%$ \\
+        $50{,}000$ & $672$ & $1.17 \times 10^{8}$ & $3.49$ & $1.17 \times 10^{8}$ & $3.48$ & $-0.2\%$ \\
+        $100{,}000$ & $336$ & $8.51 \times 10^{7}$ & $2.54$ & $8.51 \times 10^{7}$ & $2.54$ & $0.0\%$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Total subgrid size for uniformly and exponentially distributed points.}
+    \label{tab:subgrid_uniform_exp}
+\end{table}
+
 \section{Memory Traffic of the Spreading Stage}
 \label{sec:eval_traffic}
 
