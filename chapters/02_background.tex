@@ -6,8 +6,10 @@ This chapter introduces the background the rest of the thesis builds on. It
 starts from the Fourier transform and its discrete counterpart, explains how
 the fast Fourier transform reduces the cost of the latter, and describes how
 the nonuniform fast Fourier transform extends it to irregularly sampled data.
-It then introduces FINUFFT: how it structures a transform, how its spreading
-stage is organized, and which configuration parameters it exposes. After the
+It then introduces FINUFFT: how it structures a transform, which steps its
+spreading stage consists of, and why the points are sorted before they are
+spread. It also describes how the library currently selects the upsampling
+factor, and which configuration parameters it exposes. After the
 sources of error that limit the accuracy of a NUFFT, it reviews how FFT and NUFFT
 libraries select their parameters and organize spreading, and how their
 performance can be characterized, and closes with what existing work leaves
@@ -151,32 +153,87 @@ perform are \emph{stages}; and the parts of a stage, such as the gathering,
 clearing, spreading kernel evaluation and adding of a subproblem within the
 spreading stage, are \emph{steps}.
 
-\subsection{The Spreading Stage}
+\subsection{The Spreading Breakdown}
 \label{sec:spreading_stage}
 
-At this stage sorted points are divided into
-subproblems, and each thread processes one subproblem at a time into a private
-buffer called a subgrid. This prevents threads from contending for the shared
-output grid. Processing a subproblem has four steps. \emph{Gathering} copies
-the subproblem's coordinates and strengths into contiguous scratch space.
-\emph{Clearing} sets the subgrid to zero.
-\emph{Spreading kernel evaluation} computes the kernel values around each point
-and accumulates the result into the subgrid. Figure~\ref{fig:spreading_point} shows this for one point in
-two dimensions: the kernel is evaluated at the $w$ nearest cells along each
-axis, and each of the $w^2$ cells of the block receives the product of the two
-values, multiplied by the strength of the point. \emph{Adding} accumulates the finished subgrid into
-the shared grid, wrapping at the periodic boundary. Interpolation, the type~2
-direction, has no adding step, since it reads from the grid rather than
-writing to it. Chapter~\ref{ch:sigma_selection} shows that the four steps
-respond to the spreader's parameters in different, often opposing, directions.
+The spreading stage, which is part of type~1 and type~3 transforms, projects the nonuniform points onto the uniform fine grid, where the location of a point becomes a position in a multidimensional vector. The user supplies the points as several vectors: one holds the complex strengths $c_j$, and one per dimension holds the real coordinates of the points. This is an efficient way to store sparse data, and such data are usually the reason to use a NUFFT, but the FFT requires its input on a grid of equally spaced cells. It is impossible to move each point to its exact location on the grid unless the cells are infinitely small. That is why every point is projected onto multiple grid cells around it: all grid cells within a Manhattan distance of $w/2$ from it. A wider kernel, meaning a larger $w$, reduces the error relative to the direct evaluation, and the library determines $w$ from an estimated error bound (Section~\ref{sec:nufft_error}). Each cell of the block receives the strength of the point scaled by the kernel weight $\varphi$, which decays with the distance between the cell and the point according to the function of Equation~\eqref{eq:es_kernel}.
+
+The points are spread in parallel. The sorted points are divided into \emph{subproblems}, runs of at most $S_{\max}$ consecutive points. Each thread takes one subproblem at a time, resizes a private buffer called a \emph{subgrid} to the area onto which its points are projected, spreads them into it, and adds the subgrid to the fine grid. The subgrid covers the points with a padding of $w/2$ cells on every side, and it prevents threads from contending for the shared fine grid. Processing a subproblem consists of the eight steps listed below.
+
+\begin{enumerate}
+    \item \textbf{Gather points} (gathering). Copy the coordinates and strength of each point, in the order of the sort permutation, into contiguous vectors and rescale the coordinates to the fine grid;
+    \item \textbf{Load point.} Load the coordinates and strength of the point;
+    \item \textbf{Bound and clear subgrid} (clearing). Compute the bounds of the subgrid from all points of the subproblem and set the subgrid to zero;
+    \item \textbf{Compute indices.} Compute the indices of the grid cells around the point. The size of this area depends on the upsampling factor;
+    \item \textbf{Evaluate polynomial.} Evaluate the Horner polynomial to obtain the kernel weights;
+    \item \textbf{Scale weights.} Multiply the weights of the first dimension by the strength of the point;
+    \item \textbf{Run inner loop.} Load a SIMD register of consecutive cells of a row, add the product of the weights and the point strength with one fused multiply--add (FMA), and store the register back in the subgrid;
+    \item \textbf{Add subgrid} (adding). Add the subgrid to the grid.
+\end{enumerate}
+
+Figure~\ref{fig:spread_steps} visualizes the spreading of one subproblem: its points are loaded, each point is projected into the subgrid by a loop optimized with SIMD instructions, and after all points are processed, the subgrid is added to the global grid. The figure uses a batch of only five points and a small grid for illustration purposes only. Such a case does not occur in a real transform, which processes batches of thousands of points.
 
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=0.6\textwidth]{figures/spreading_point/spreading_point.pdf}
-    \caption{Spreading of one point in two dimensions.}
-    \label{fig:spreading_point}
+    \begin{minipage}[b]{0.55\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/bin_size/spread_steps.pdf}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.41\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/bin_size/subgrid_cuboid_unsorted.pdf}
+    \end{minipage}
+
+    \begin{minipage}[t]{0.55\textwidth}
+        \caption{Spreading one subproblem: load its points, apply FMAs to the subgrid, add it to the grid.}
+        \label{fig:spread_steps}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.41\textwidth}
+        \caption{Subgrid (solid) of the first five points (red) of an unsorted vector.}
+        \label{fig:subgrid_cuboid_unsorted}
+    \end{minipage}
 \end{figure}
 
+The points are not batched together based on their order in the input vector, because the points of a batch would then lie at random positions on the grid, and the subgrid that encloses them would have to be very large. Figure~\ref{fig:subgrid_cuboid_unsorted} shows that even an example batch of five points ends up with a subgrid almost as large as the whole grid, which requires a very large allocation. Like Figure~\ref{fig:spread_steps}, this figure is for illustration purposes only and uses a smaller grid than a real transform. Allocating such a buffer causes many page faults, and the buffer does not fit in cache even though the subproblem is very small.
+
+It is beneficial for the subgrid to fit in cache. Projecting a point reads and writes every subgrid cell under its kernel. As in Figure~\ref{fig:spread_steps}, these accesses follow an irregular pattern, and some subgrid values are loaded several times at unpredictable intervals. If the buffer exceeds the size of the cache, some of these loads have to be served from main memory.
+
+This creates a need to cluster points with nearby coordinates closer to each other in the vector. A complete ordering is not necessary, because once a subgrid fits in cache, its points can be processed in any order. A histogram sort is well suited to this: it sorts all points into bins in linear time. Figure~\ref{fig:binsort_locality} shows the effect of bin sorting. This figure is also for illustration purposes only and uses fewer points than a real transform. Each point is colored by the order in which the points are loaded, from the darkest to the brightest. The finer the level of sorting, the closer points of similar color lie to each other, and the closer the order comes to a smooth gradient across the grid. Sorting does not move any point: all points, and the gaps between them, stay where they are, and only their order in the vector changes. The exponentially distributed points of Figure~\ref{fig:binsort_locality_exp}, for example, are still clustered in the center of the grid after sorting. Although the cost of the sort grows linearly with the number of points, its actual time also depends on the number of bins, so smaller bins improve the locality of the data but make the sort slower.
+
+\begin{figure}[ht]
+    \centering
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=0.85\textwidth]{figures/binsort_locality/binsort_locality.pdf}
+        \caption{Uniform distribution.}
+        \label{fig:binsort_locality_uniform}
+    \end{subfigure}
+
+    \vspace{0.5em}
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=0.85\textwidth]{figures/binsort_locality_exp/binsort_locality_exp.pdf}
+        \caption{Exponential distribution.}
+        \label{fig:binsort_locality_exp}
+    \end{subfigure}
+    \caption{Uniformly and exponentially distributed points at three levels of sorting.}
+    \label{fig:binsort_locality}
+\end{figure}
+
+\subsection{FFT Backend}
+\label{sec:related_ducc}
+
+FINUFFT does not implement the FFT itself, but calls an external library. Two options are currently available, FFTW and DUCC. The experiments in this thesis use DUCC, but the complexity model of its FFT should approximate any FFT implementation.
+
+The complexity of the FFT depends directly on the size of the grid, which is set by two parameters: the number of modes $N_i$ along each axis, which the user requests in type~1 and type~2 transforms (Section~\ref{sec:nufft}), and the upsampling factor $\sigma$. The upsampling factor is a scalar that enlarges the grid to about $\sigma N_i$ cells along each axis. In Fourier space, this adds higher frequencies to the analysis, if they are present in the signal. This helps to reach the tolerance, because frequencies outside the range of the FFT alias with lower ones and cause an additional error (Section~\ref{sec:nufft_error}). Upsampling makes it possible to detect these frequencies and filter them out.
+
+DUCC derives its central algorithms from FFTPACK~\cite{fftpack}. While the textbook radix-2 FFT~\cite{cooley1965} requires the length to be a power of two, FFTPACK factorizes the length of each axis, $n_i \approx \sigma N_i$, into $n_i = p_1 p_2 \cdots p_k$ and makes one pass over the data for each factor. This mixed-radix approach handles any length, but a pass for a factor $p$ costs roughly $p$ operations per element, which makes large prime factors expensive. For these, DUCC uses Bluestein's algorithm~\cite{bluestein1970}, which keeps the cost at $\mathcal{O}(\sigma N_i \log(\sigma N_i))$ for every length. Even so, a length with a large prime factor is several times slower than a nearby length built from small primes. FINUFFT therefore uses the function \texttt{next235} to round each fine-grid length $\sigma N_i$ up to the next even product of $2$, $3$ and $5$.
+
+\subsection{The Existing Upsampling Factor Selection Approach}
+\label{sec:existing_sigma}
+Changing the upsampling factor allows balancing the performance overhead between spreading and the FFT. Raising it enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). FINUFFT currently chooses between the two ends of this trade-off with a simple table lookup, which returns one of only two values, $\sigma \in \{1.25, 2.00\}$. The default, $1.25$, minimizes the work of the FFT and maximizes that of spreading. Spreading, however, is done for every point, so its work grows with the point density $\rho = M/N$ and at some density outweighs that of the FFT. Once $\rho$ exceeds a fixed threshold, the heuristic therefore switches to $2.00$, which minimizes the work of spreading and maximizes that of the FFT. It also switches when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. The values in between are never considered, even though the optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
 \subsection{Configuration Parameters}
 \label{sec:finufft_parameters}
 
@@ -257,11 +314,6 @@ are retained only for binary compatibility and have no effect on current
 versions of the library. A third, \texttt{spread\_kerformula}, is reserved for
 internal debugging. All three are therefore excluded from the analysis that
 follows.
-
-\subsection{FFT Backend}
-\label{sec:related_ducc}
-
-FINUFFT can be built against FFTW, but in this thesis it uses the DUCC library~\cite{ducc} as its FFT backend. DUCC derives its central algorithms from FFTPACK~\cite{fftpack}. The textbook radix-2 FFT~\cite{cooley1965} requires the length to be a power of two. FFTPACK instead factorizes the length, $N = p_1 p_2 \cdots p_k$, and makes one pass over the data for each factor. This mixed-radix approach handles any length, but a pass for a factor $p$ costs roughly $p$ operations per element, so large prime factors are expensive. DUCC handles them with Bluestein's algorithm~\cite{bluestein1970}, which keeps the cost at $\mathcal{O}(N \log N)$ for every length. A length with a large prime factor is nevertheless several times slower than a nearby length built from small primes. This is why FINUFFT rounds each fine-grid length up to the next even product of $2$, $3$ and $5$.
 
 \section{Sources of Error}
 \label{sec:nufft_error}
