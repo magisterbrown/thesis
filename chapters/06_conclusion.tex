@@ -163,6 +163,19 @@ replace the subgrid terms with reads of the fine grid. A model of interpolation
 would also allow type-3 transforms to be tuned, since a type-3 transform consists
 of a spreading stage, as in type 1, followed by an inner type-2 transform.
 
+The fourth is to split subproblems that wrap around the end of a row of bins.
+Such a subproblem holds points from both ends of the grid, so its subgrid spans
+the full width (Section~\ref{sec:subgrid_effects}). Splitting it at the row
+boundary into two subproblems would reduce the overhead of adding the subgrids,
+but requires subproblems whose size depends on the grid boundaries, and
+therefore changes to the spreading algorithm itself.
+
+The fifth is to model point distributions other than the uniform one. The model
+assumes uniformly distributed points, which give larger subgrids than clustered
+points (Section~\ref{sec:subgrid_effects}). Estimating the smaller overhead of
+other distributions would require a preprocessing step that analyzes the
+distribution of the points before the parameters are chosen.
+
 \section{Closing Remarks}
 
 Understanding why a configuration is fast has proven more useful than finding
