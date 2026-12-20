@@ -4,40 +4,27 @@
 
 This chapter models how the three parameters that remain after Chapter~\ref{ch:parameter_importance}, the upsampling factor, the maximum subproblem size and the bin dimensions, affect the cost of a transform, so that a configuration can be chosen before the transform runs. Due to time limitations, only the performance of type~1 transforms is modeled. Each model counts the quantity that limits the stage the parameter acts on. The upsampling factor trades the work of spreading against the work of the FFT, so both are modeled as operation counts. The maximum subproblem size and the bin dimensions shape how much data spreading and sorting move, and on a machine whose cores are all in use it is this memory traffic, not the arithmetic, that sets the time of spreading.
 
-The chapter first counts the instructions of each step of spreading and models the two costs (spreading and FFT) of the upsampling factor. It then explains how the subgrids affect the performance of spreading and derives their average size, which depends on both spreader parameters. From this size, it models the memory traffic of the spreading and sorting operations as a function of the configurable parameters, the bin size and the maximum subproblem size. Finally, it uses this model in an algorithm that selects the spreader parameters for a given transform. 
+The chapter first estimates the number of instructions in each step of spreading and shows that the inner loop alone is enough to model how the cost of spreading changes with the upsampling factor. Together with a model of the FFT, this describes the two costs that the upsampling factor balances. It then explains how the maximum subproblem size and the bin dimensions together determine the size of the subgrids, and derives the average subgrid size for uniformly distributed points. From this size, it models the memory traffic of the spreading and sorting operations as a function of the configurable parameters, the bin size and the maximum subproblem size. Finally, it uses this model in an algorithm that selects the spreader parameters for a given transform. 
 
 \section{Modeling of the Upsampling Factor}
 
-Changing the upsampling factor allows balancing the performance overhead between spreading and the FFT. Raising the upsampling factor enlarges the fine grid, and so the FFT, but lets a narrower kernel reach the same tolerance, which makes spreading cheaper (Section~\ref{sec:nufft_error}). This section first describes how the library chooses $\sigma$ today, then models the number of instructions of each type required for spreading, and finally models the performance costs of the two stages separately.
-\subsection{The Existing Upsampling Factor Selection Approach}
-The current FINUFFT heuristic for $\sigma$ selection is a simple table lookup: it returns one of only two possible values, $\sigma \in \{1.25, 2.00\}$. By default it returns $1.25$, but switches to $2.00$ when the point density $\rho = M/N$ exceeds a fixed threshold, or when the requested tolerance $\varepsilon$ is too tight for $\sigma = 1.25$ to reach. All upsampling factors in between are never considered, even though the true optimal $\sigma$ for a given problem often lies in the interior of $[1.25, 2.00]$.
+Changing the upsampling factor allows balancing the performance overhead between spreading and the FFT, but the library currently chooses between only two values of $\sigma$, as Section~\ref{sec:existing_sigma} explains. This section first models the number of instructions of each type required for spreading and then models the performance costs of the two stages separately. Finally, it explains how the subgrids add a further overhead to spreading.
 
 \subsection{Instruction Count During Spreading}
 \label{sec:spreading_overheads}
 
-Spreading consists of the eight steps listed below. To determine which of them a cost model of the upsampling factor has to include, this subsection counts the instructions of each step. These steps include the four steps of Section~\ref{sec:spreading_stage}: gathering is step 1, clearing is step 3, spreading kernel evaluation covers steps 2 and 4 to 7, and adding is step 8. Table~\ref{tab:spread_steps} gives the arithmetic and memory operations of each step, every entry in the form \emph{number of operations}: \emph{operation type}. A few operations run a fixed number of times, but the number of most depends on the properties of the transform and is expressed by the variables of the table. To model the upsampling factor, these variables are split into those that depend on it and those that do not. Of the latter, $d$ is the number of dimensions of the transform and $W$ the width of a SIMD register in floating-point values, so the steps gather points, load point and compute indices add a constant overhead. The variables that depend on the upsampling factor are highlighted in red: the kernel width \textcolor{red}{$w$} that follows from Equation~\eqref{eq:kernel_width}, the number \textcolor{red}{$N_C$} of coefficients of the Horner polynomial that approximates the kernel, which is determined dynamically by fitting polynomial of degree 19 and then truncating from the highest degree down, and the number of \textcolor{red}{cells} in the subgrid that is estimated for different dimensions with Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} where $w$ determines extra padding added around subproblem grids.
+The aim is a simple model of the cost of spreading that can guide the choice of the upsampling factor. From the instruction-level analysis of Table~\ref{tab:spread_steps}, it follows that the inner loop dominates all other steps, so the model counts only this step. The steps that do not depend on $\sigma$ add a constant overhead and can be omitted. Among the remaining steps, the cost of the inner loop grows as $w^d$, while the cost of the others grows at most linearly with $w$. In large two- and three-dimensional transforms, the cost of the inner loop therefore changes fastest as $\sigma$ varies. Only in one-dimensional transforms is the inner loop so short that the evaluation of the Horner polynomial can take a significant share of the time. However, the goal of the model is to improve the performance of the more common two- and three-dimensional transforms.
 
-\begin{enumerate}
-    \item \textbf{Gather points.} Copy the coordinates and strength of each point, in the order of the sort permutation, into contiguous vectors and rescale the coordinates to the fine grid;
-    \item \textbf{Load point.} Load the coordinates and strength of the point;
-    \item \textbf{Bound and clear subgrid.} Compute the bounds of the subgrid from all points of the subproblem and set the subgrid to zero;
-    \item \textbf{Compute indices.} Compute the indices of the grid cells around the point. The size of this area depends on the upsampling factor;
-    \item \textbf{Evaluate polynomial.} Evaluate the Horner polynomial to obtain the kernel weights;
-    \item \textbf{Scale weights.} Multiply the weights of the first dimension by the strength of the point;
-    \item \textbf{Run inner loop.} Load a vector of cells, add the product of the weights and the point strength, and store the vector back in the subgrid;
-    \item \textbf{Add subgrid.} Add the subgrid to the grid.
-\end{enumerate}
+Figure~\ref{fig:inner_vs_others} compares how the number of instructions per point changes in the inner loop and in the other steps as the upsampling factor varies. The numbers of arithmetic instructions and of load and store instructions are estimated from Table~\ref{tab:spread_steps}. The horizontal axis runs from high to low $\sigma$, so the number of instructions in the inner loop increases from left to right. The dotted line is proportional to the computational complexity of the FFT implementation. The exact number of FFT instructions cannot be counted, because FINUFFT supports different backends and the number varies between them. However, the asymptotic complexity of the FFT is always $\mathcal{O}(\tilde{N} \log \tilde{N})$, so a scaled $\tilde{N} \log \tilde{N}$ indicates the general trend. Here, $\tilde{N} = \mathrm{next235}(\sigma N)^d$ is the number of cells of the fine grid, as Section~\ref{sec:fft_cost} explains. Section~\ref{sec:validate_fft} compares this trend with the measured cost of the FFT. As $\sigma$ decreases, the cost of spreading increases while the cost of the FFT decreases, so there is a balance point between the two costs at which their sum is smallest.
 
-The aim is a simple model of the cost of spreading that can guide the choice of the upsampling factor. From the instruction-level analysis of Table~\ref{tab:spread_steps}, it follows that the inner loop dominates all other steps, so the model counts only this step. The steps that do not depend on $\sigma$ add a constant overhead and can be omitted. Of the remaining steps, the inner loop grows as $w^d$, while the others grow at most linearly with $w$, so in large two- and three-dimensional transforms its cost changes fastest as $\sigma$ varies. Only in one-dimensional transforms is the inner loop so short that the evaluation of the Horner polynomial can take a significant share of the time. The goal of the model, however, is to improve the performance of the more common two- and three-dimensional transforms.
+The two plots differ in the tolerance $\varepsilon$, which the user specifies: it is $10^{-6}$ in the first plot and $10^{-9}$ in the second. The tighter tolerance requires more computation: at $\sigma = 2$, the inner loop executes about $100$ arithmetic instructions per point for $\varepsilon = 10^{-9}$, but only about $60$ for $\varepsilon = 10^{-6}$. As $\sigma$ decreases, the number of instructions also starts to increase earlier: just below $\sigma = 1.9$ for $\varepsilon = 10^{-9}$, but only just below $\sigma = 1.8$ for $\varepsilon = 10^{-6}$. The reason is that a smaller $\varepsilon$ increases the numerator in Equation~\eqref{eq:kernel_width}. The kernel width $w$ is therefore larger and also grows faster as $\sigma$ decreases from $2$ to $1.25$.
 
-Figure~\ref{fig:inner_vs_others} compares how the number of instructions per point changes in the inner loop and in the other steps as the upsampling factor varies, with the numbers of arithmetic and of load and store instructions estimated with the model of Table~\ref{tab:spread_steps}. The change is far larger in the inner loop, while the other steps barely change, and this holds for all four transforms in the figure. In the two-dimensional double-precision transform with $\varepsilon = 10^{-6}$, for example, lowering $\sigma$ widens the kernel from $w = 7$ to $w = 10$, which raises the number of instructions in the inner loop from $126$ to $210$ per point. Over the four transforms, this increase ranges from $84$ to $5{,}580$ instructions per point, while the other steps together change by at most $30$.  Varying $\sigma$ therefore changes the workload mostly in the inner loop, and the other steps can be left out when values of $\sigma$ are compared.
-
-Finally, the arithmetic and memory operations of the inner loop are proportional to each other, with one load and one store for every fused multiply--add, so a single count describes both. The model should therefore hold in both cases identified in Section~\ref{sec:memory_bound}: on few threads, where spreading is compute bound, and on many threads, where it is memory bound.
+Finally, the numbers of arithmetic and memory operations in the inner loop are proportional to each other, with about one load and one store for every fused multiply--add, so a single count describes both. The model should therefore hold in both cases identified in Section~\ref{sec:memory_bound}: on few threads, where spreading is compute bound, and on many threads, where it is memory bound.
 
 \begin{figure}[ht]
     \centering
     \includegraphics[width=\textwidth]{figures/inner_vs_others/inner_vs_others.pdf}
-    \caption{Change in instructions per point from $\sigma = 2$ as $\sigma$ decreases to $1.25$.}
+    \caption{Instructions per point as $\sigma$ decreases from $2$ to $1.25$.}
     \label{fig:inner_vs_others}
 \end{figure}
 
@@ -69,18 +56,18 @@ Finally, the arithmetic and memory operations of the inner loop are proportional
 \subsection{Proposed Spreading Cost Model}
 \label{spcost}
 
-Following Section~\ref{sec:spreading_overheads}, the model counts only the inner loop, which accounts for almost all of the change in cost as $\sigma$ varies. The spreading stage accumulates contributions from each of the $M$ non-uniform source points onto a $w^d$ neighborhood of grid cells. The minimum kernel half-width $w$ required to achieve tolerance $\varepsilon$ at upsampling $\sigma$ in $d$ dimensions is given by Equation~\eqref{eq:kernel_width}.
+Following Section~\ref{sec:spreading_overheads}, the model counts only the inner loop, which accounts for almost all of the change in cost as $\sigma$ varies. The minimum kernel half-width $w$ required to achieve tolerance $\varepsilon$ at upsampling $\sigma$ in $d$ dimensions is given by Equation~\eqref{eq:kernel_width}.
 \begin{equation}
     w = \left\lceil \frac{\log\!\left(\dfrac{0.18 \cdot 1.4^{d-1}}{\varepsilon}\right)}{\pi \sqrt{1 - 1/\sigma}} + 1 \right\rceil
     \label{eq:kernel_width}
 \end{equation}
-This is not a model of our own but the rule the library itself applies: \eqref{eq:kernel_width} is \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
+This formula is derived from the source code of the library: it corresponds to the function \texttt{theoretical\_kernel\_ns} in FINUFFT's \texttt{src/common/kernel.cpp}~\cite{finufftsoftware}, where the numerator is the prefactor of the kernel aliasing law $\varepsilon = \texttt{tolfac}\cdot e^{-(w-1)\pi\sqrt{1-1/\sigma}}$ and $\texttt{tolfac} = 0.18 \cdot 1.4^{d-1}$, the factor $1.4$ per extra dimension being an empirical correction for the error worsening with dimension (type-3 transforms carry a further factor of $1.4$). The width returned by the formula is afterwards clipped to the range of widths the library has compiled.
 The theoretical spreading cost is therefore proportional to $M w^d$. In practice the inner loop is vectorized, so with $W_{\mathrm{simd}}$ the SIMD vector width in grid points, the per-point work scales as given in Equation~\eqref{eq:simd_cost}.
 \begin{equation}
     \left\lceil \frac{w}{W_{\mathrm{simd}}} \right\rceil \cdot w^{d-1}
     \label{eq:simd_cost}
 \end{equation}
-Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads spreading becomes memory bound (Section~\ref{sec:memory_bound}), and its cost follows the data it moves rather than the operations it executes.
+Counting operations in this way relates the cost of spreading to the number of multiply--adds it performs, $w^d$ per point. This works best on few threads, where the subgrid each thread writes into stays in its cache and the arithmetic sets the time. On more threads, spreading becomes memory bound, as Section~\ref{sec:memory_bound} shows, and its cost follows the data it moves rather than the operations it executes.
 
 \subsection{FFT Cost Model}
 \label{sec:fft_cost}
@@ -90,46 +77,19 @@ The FFT operates on the upsampled grid of total size $\tilde{N} = \mathrm{next23
 
 \subsection{Subgrid Effects on Performance}
 \label{sec:subgrid_effects}
-Spreading projects the nonuniform points, whose locations are stored as coordinate values, onto a uniform grid, where a location becomes a position in a multidimensional vector.
+The size of the subgrid buffer cannot be set by a parameter; it is determined by the interaction of the maximum subproblem size and the bin dimensions. With the points sorted, the sizes of the subgrids can be analyzed, assuming that the points are uniformly distributed. Figure~\ref{fig:subgrid_examples} shows the subgrids of the first three subproblems. It just visualizes the concept and is not taken from a real transform. In this example, the points are loaded in groups of $200$. The first subproblem takes all points of bin~1 and $75\%$ of bin~2, so its subgrid covers two bins. The second takes the remaining points of bin~2, all points of bin~3 and $31\%$ of bin~4. Such an unaligned subproblem does not start at a bin boundary, so its subgrid takes one extra bin and covers three. The third takes the rest of bin~4 and continues in bin~5, which lies in the next row, so it wraps around the boundary of a row and its subgrid becomes much larger. In two dimensions, the subgrids are therefore of three types: aligned, unaligned and wrapping.
 
-The points are split into batches, the subproblems, and each thread takes one batch at a time, resizes a buffer to the area of the subgrid onto which the points of the batch are projected, and spreads them into it. Projecting a point reads and writes every subgrid cell under its kernel. These accesses follow an irregular pattern, and some subgrid values are loaded several times at unpredictable intervals. If the buffer exceeds the size of the cache, some of these loads have to be served from main memory.
-
-The size of this buffer cannot be set by a parameter; it is determined by the interaction of the maximum subproblem size and the bin dimensions. The maximum subproblem size is simply the number of points taken in one batch. The subgrid has to enclose all points of the batch, with a padding of half the kernel width around them. The global vector of points, however, is initially not ordered by location. Figure~\ref{fig:subgrid_cuboid_unsorted} shows what happens if the first five points of such a vector are taken: the subgrid that encloses them is almost as large as the whole output grid, so it does not fit in cache even though the subproblem is very small.
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=0.45\textwidth]{figures/bin_size/subgrid_cuboid_unsorted.pdf}
-    \caption{Subgrid (solid) of the first five points (red) of an unsorted vector.}
-    \label{fig:subgrid_cuboid_unsorted}
-\end{figure}
-The points therefore have to be ordered so that points with nearby coordinates are also close to each other in the vector. A complete ordering is not necessary, because once a subgrid fits in cache, its points can be processed in any order. A histogram sort is well suited to this: it sorts all points into bins in linear time. Figure~\ref{fig:binsort_locality} shows the effect of bin sorting. Each point is drawn at its location and colored by its position in the global vector. Sorting into bins groups them into regions, and the smaller the bins, the closer the order comes to a smooth gradient across the grid. Please note that sorting does not move any point: all points, and the gaps between them, stay where they are, and only their order in the vector changes. Although the cost of the sort grows linearly with the number of points, its actual time also depends on the number of bins, so smaller bins improve the locality of the data but make the sort slower.
-
-\begin{figure}[ht]
-    \centering
-    \begin{subfigure}[b]{\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figures/binsort_locality/binsort_locality.pdf}
-        \caption{Uniform distribution.}
-        \label{fig:binsort_locality_uniform}
-    \end{subfigure}
-
-    \vspace{0.5em}
-    \begin{subfigure}[b]{\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figures/binsort_locality_exp/binsort_locality_exp.pdf}
-        \caption{Exponential distribution.}
-        \label{fig:binsort_locality_exp}
-    \end{subfigure}
-    \caption{Uniformly and exponentially distributed points at three levels of sorting.}
-    \label{fig:binsort_locality}
-\end{figure} 
-
-With the points sorted, the sizes of the subgrids can be analyzed, assuming that the points are uniformly distributed. Figure~\ref{fig:subgrid_examples} shows the subgrids of the first three subproblems. Their sizes vary: the first covers only two bins and the second already three, while the third wraps around the boundary of a row, so its subgrid becomes much larger. Allocating a buffer for such a wrapping subgrid may cause many page faults and degrade performance. As long as every subproblem holds the same number of points, wrapping cannot be avoided, because the number of points varies from row to row, so the rows cannot be divided into subproblems without a remainder. Splitting each wrapping subproblem, such as the one in Figure~\ref{fig:subgrid_examples}c, at the row boundary into two smaller subproblems would avoid it and reduce the overhead of adding the subgrids to the fine grid. This, however, requires subproblems whose size depends on the grid boundaries, and therefore a reimplementation of the algorithm, which is outside the scope of this thesis. Besides wrapping, subgrids also overlap: subgrids 1 and 2 both include the second bin, and their paddings overlap as well. The total area of all subgrids therefore almost always exceeds the global grid, as Figure~\ref{fig:subgrid_overlap} shows, and the extra area adds overhead when the results are written back.
 \begin{figure}[ht]
     \centering
     \includegraphics[width=\textwidth]{figures/bin_size/subgrid_examples.pdf}
     \caption{Subgrids (solid) of the first three subproblems of bin-sorted points.}
     \label{fig:subgrid_examples}
 \end{figure}
+
+Allocating a buffer for a wrapping subgrid may cause many page faults and degrade performance. As long as every subproblem holds the same number of points, wrapping cannot be avoided, because the number of points varies from row to row, so the rows cannot be divided into subproblems without a remainder. Splitting each wrapping subproblem, such as the one in Figure~\ref{fig:subgrid_examples}c, at the row boundary into two smaller subproblems would avoid it and reduce the overhead of adding the subgrids to the fine grid. This, however, requires subproblems whose size depends on the grid boundaries, and therefore a reimplementation of the algorithm, which is outside the scope of this thesis.
+
+Besides wrapping, subgrids also overlap: subgrids 1 and 2 in Figure~\ref{fig:subgrid_examples} both include the second bin, and their paddings overlap as well. The total area of all subgrids therefore almost always exceeds the global grid, and the extra area adds overhead when the results are written back. Figure~\ref{fig:subgrid_overlap} shows, as an example, the first 20 subgrids from a real transform: the orange ones wrap, and the blue ones do not. Most of them stay within one row of bins, but a subproblem that crosses the boundary of a row holds points from both ends of the grid, so its subgrid spans the full width.
+
 \begin{figure}[ht]
     \centering
     \includegraphics[width=\textwidth]{figures/subgrid_layout/subgrid_layout.pdf}
@@ -226,14 +186,17 @@ Every slab boundary is also a row boundary, so $g \leq f$, and the subproblems t
 
 \section{Memory Traffic of Spreading}
 \label{sec:spread_traffic}
-On many threads, spreading is limited by memory bandwidth (Section~\ref{sec:memory_bound}), so the configuration that moves the fewest cache lines between the caches and main memory should also be the fastest. Section~\ref{sec:subgrid_estimate} estimates the size of the subgrids, and Section~\ref{sec:subgrid_effects} explains why the buffers of a subproblem spill from the cache when they grow too large. This section combines both into the number of cache lines that spreading reads from and writes to main memory per point. For this purpose, the steps of Table~\ref{tab:spread_steps} are grouped into the four steps of Section~\ref{sec:spreading_stage}: gathering, clearing, spreading kernel evaluation and adding.
+On many threads, spreading is limited by memory bandwidth, as Section~\ref{sec:memory_bound} shows, so the configuration that moves the least data between the caches and main memory should also be the fastest. Section~\ref{sec:subgrid_estimate} estimates the size of the subgrids, and Section~\ref{sec:spreading_stage} explains when subgrids spill into main memory. This section combines both into the number of cache lines that spreading reads from and writes to main memory per point. For this purpose, the steps of Table~\ref{tab:spread_steps} are grouped into the four steps of Section~\ref{sec:spreading_stage}: gathering, clearing, spreading kernel evaluation and adding.
 
 \subsection{Traffic Independent of the Cache}
-Two steps cause memory traffic whatever the size of the buffers. The gathering step loads the coordinates and the strength of every point. The points are read in sorted order, which is unrelated to their order in memory, so every load touches a different cache line, and each point costs one line from each of the $d$ coordinate arrays and one from the strength array, $d + 1$ lines in total. The adding step reads the part of the fine grid that the subgrid covers and writes it back. Every cell of the subgrid holds a complex value of two floating-point numbers of $\texttt{sizeof(PREC)}$ bytes, $4$ in single and $8$ in double precision, so with $A_d(S_{\max})$ the average subgrid size of Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}, each point accounts for the $\lambda$ cache lines of $64$ bytes given in Equation~\eqref{eq:traffic_terms}, which are read once and written once.
+Two steps cause memory traffic whatever the size of the buffers. The gathering step loads the coordinates and the strength of every point. The points are read in sorted order, which is unrelated to their order in memory, so every load touches a different cache line, and each point costs one line from each of the $d$ coordinate arrays and one from the strength array, $d + 1$ lines in total.
+
+The adding step reads the part of the fine grid that the subgrid covers and writes it back. Every cell of the subgrid holds a complex value of two floating-point numbers of $\texttt{sizeof(PREC)}$ bytes, $4$ in single and $8$ in double precision. With $A_d(S_{\max})$ the average subgrid size of Equations~\eqref{eq:subgrid_1d}, \eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d}, each point accounts for the $\lambda$ cache lines of $64$ bytes given in Equation~\eqref{eq:traffic_terms}, which are read once and written once.
 \begin{equation}
     \lambda = \frac{A_d(S_{\max})}{S_{\max}} \cdot \frac{2\,\texttt{sizeof(PREC)}}{64}
     \label{eq:traffic_terms}
 \end{equation}
+
 Here and in the rest of this section, $S_{\max}$ stands for the number of points a subproblem actually holds, $M / \max\bigl(n_{\mathrm{thr}}, \lceil M / S_{\max} \rceil\bigr)$, since FINUFFT divides the points evenly among the subproblems.
 
 \subsection{Traffic That Spills From the Cache}
@@ -270,7 +233,7 @@ Both depend on the bin dimensions and on $S_{\max}$ only through the subgrid siz
 
 \section{Bin Size}
 
-Section~\ref{sec:subgrid_effects} explains why FINUFFT sorts the points into bins before spreading. By default, FINUFFT uses bins of $16$ cells along the fast $x$ axis and, in two or three dimensions, $4$ cells along the slower $y$ and $z$ axes. These sizes are fixed in the library, but nothing about the algorithm requires them, and the rest of this section models what they cost.
+The bin dimensions affect both sorting and spreading: smaller bins make the subgrids smaller, but they also make the sort slower. FINUFFT fixes them at compile time to the values of Table~\ref{tab:finufft_bins}, but for this thesis they were exposed as options that can be set at run time. This section models how the bin dimensions change the memory traffic of both stages, and then describes how the cache size and the need for contiguous memory accesses limit the bin size.
 \subsection{Effect of the Bin Dimensions on Memory Traffic}
 
 The bin size pulls the two stages in opposite directions. In the spreading stage a smaller bin means a smaller subgrid: the bin enters Equation~\eqref{eq:subgrid_1d} through the slack term $b$, paid once per subgrid, and Equations~\eqref{eq:subgrid_2d} and~\eqref{eq:subgrid_3d} in the same way through the bin rows, so with smaller bins each point brings fewer subgrid cells with it and the adding step moves less data. The sort pays for this. The number of bins the grid is cut into is given by Equation~\eqref{eq:nbins}.
@@ -312,7 +275,7 @@ The second limit is the cache. Points keep an arbitrary order inside a bin, so w
     (b_x + w)(b_y + w)(b_z + w) \cdot 2\,\texttt{sizeof(PREC)} \ \text{bytes}
     \label{eq:padded_bin}
 \end{equation}
-It is written repeatedly as the bin is consumed, so spreading slows once it no longer fits in the L1 data cache (Section~\ref{sec:eval_bins}). A bin is therefore only allowed to grow while the padded region of Equation~\eqref{eq:padded_bin} stays within $0.9$ of L1d, which leaves room for the kernel values and the staging buffer the stage also keeps in L1. 
+It is written repeatedly as the bin is consumed, so spreading slows once it no longer fits in the L1 data cache. Section~\ref{sec:eval_bins} evaluates this effect. A bin is therefore only allowed to grow while the padded region of Equation~\eqref{eq:padded_bin} stays within $0.9$ of L1d, which leaves room for the kernel values and the staging buffer the stage also keeps in L1. 
 \section{Parameter Selection Algorithm}
 \label{sec:selection_algorithm}
 The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\mathrm{thr}}$ in two and three dimensions, and to the minimum of $10^4$ and $M/n_{\mathrm{thr}}$ in one. These constants are suboptimal, because a fixed number of points need not land on the balance point that minimizes memory demand. Instead, the estimates of this chapter combine into a procedure that chooses the bin dimensions and $S_{\max}$ for a given transform before it runs. Its inputs are the dimension $d$, the precision, the fine grid $N_1 \times \dots \times N_d$, the number of points $M$, the number of threads $n_{\mathrm{thr}}$, the kernel width $w$, and the sizes of the L1d, L2 and L3 caches. It assumes uniformly distributed points, which Section~\ref{sec:subgrid_effects} and Table~\ref{tab:subgrid_uniform_exp} show to be the less favorable case, and needs no measurement of the input.
@@ -322,4 +285,4 @@ The current heuristic sets $S_{\max}$ to the minimum of $10^5$ and $M/n_{\mathrm
     \item \emph{Estimate.} For every pair, calculate the cache lines per point that the bin sort, Equations~\eqref{eq:sort_reads} and~\eqref{eq:sort_writes}, and the spreading stage, Equations~\eqref{eq:spread_reads} and~\eqref{eq:spread_writes}, read from and write to main memory;
     \item \emph{Choose} the pair with the fewest cache lines in total.
 \end{enumerate}
-The search evaluates at most a few hundred closed-form expressions and takes well under a millisecond, which is negligible against the plan and the transform. Because the spreading stage is limited by memory bandwidth above about twelve threads (Section~\ref{sec:memory_bound}), minimizing the lines moved is a proxy for minimizing time there.
+The search evaluates at most a few hundred closed-form expressions and takes well under a millisecond, which is negligible against the plan and the transform. Section~\ref{sec:memory_bound} shows that the spreading stage is limited by memory bandwidth above about twelve threads, so minimizing the lines moved is a proxy for minimizing time there.
