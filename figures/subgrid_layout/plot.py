@@ -45,6 +45,9 @@ def main():
                     help="if the CSV holds several sweeps, keep only this one")
     ap.add_argument("--out", type=Path,
                     default=Path(__file__).resolve().parent / "subgrid_layout.pdf")
+    ap.add_argument("--bins", type=int, nargs=2, metavar=("BX", "BY"),
+                    help="also draw the bins of this size in cells (the run "
+                         "behind the default CSV used FINUFFT's default, 16 4)")
     args = ap.parse_args()
 
     rows = [r for r in csv.DictReader(open(args.csv)) if r["dim"] == "2"]
@@ -98,8 +101,22 @@ def main():
         Patch(facecolor=SPANNING, alpha=0.12, edgecolor=SPANNING_EDGE, lw=2.0,
               label=f"crosses a bin-row boundary, spans full width ({n_span})"),
     ]
-    ax.legend(handles=handles, fontsize=9, loc="upper left", framealpha=0.95)
-    ax.grid(True, ls=":", lw=0.6, alpha=0.6)
+    if args.bins:
+        bx, by = args.bins
+        # above the fills, below the subgrid borders; only the rows of bins that
+        # the drawn subgrids reach, and no bins in the padding outside the grid
+        top = -(-ymax // by) * by
+        kw = dict(color="#8a8984", lw=0.35, zorder=3.5)
+        ax.vlines([min(x, N) for x in range(0, N + bx, bx)], 0, top, **kw)
+        ax.hlines(range(0, top + 1, by), 0, N, **kw)
+        ax.set_yticks(range(0, top + 1, by))
+        handles.append(Patch(facecolor="none", edgecolor="#8a8984", lw=0.6,
+                             label=f"bins (${bx}\\times{by}$ cells)"))
+        ax.legend(handles=handles, fontsize=9, loc="upper center", ncol=3,
+                  bbox_to_anchor=(0.5, -0.14), frameon=False)
+    else:
+        ax.legend(handles=handles, fontsize=9, loc="upper left", framealpha=0.95)
+        ax.grid(True, ls=":", lw=0.6, alpha=0.6)
     ax.set_axisbelow(True)
 
     fig.tight_layout()
