@@ -26,9 +26,7 @@ The selection algorithm built on the traffic model chooses the bin dimensions
 and the maximum subproblem size. The combinations it chose made the sort and spreading stages $1.27$ times faster on geometric
 average over all test transforms and thread counts. The largest gain, $1.45$
 times, was on $20$ threaded transforms with largest memory bandwidth demands. The
-gains from the two parameters were also measured separately. Selecting $S_{\max}$
-alone, with the bins left at their default, reduced the CPU time by only $4\%$,
-so most of the gain came from the bin dimensions. In three dimensions, where no
+gains from the two parameters were also measured separately. On $20$ threads, over both distributions, selecting $S_{\max}$ alone, with the bins left at their default, reduced the CPU time by about $6\%$, out of a total improvement of about $37\%$, so most of the gain came from the bin dimensions. In three dimensions, where no
 bin larger than the default fits in the L1 data cache, the bins kept their
 default size, and the whole gain of $5\%$ came from varying $S_{\max}$.
 
@@ -56,10 +54,7 @@ vector instructions is predictable and, on a single thread, proportional to the
 time spent. On many threads spreading is limited by memory bandwidth instead. The
 upsampling factor also sets the input size of the FFT. On one thread, the
 throughput of the DUCC FFT follows the $\mathcal{O}(\tilde{N} \log \tilde{N})$
-estimate once the per-call overhead is amortized. On all threads it keeps
-growing while the fine grid fits in the L3 cache, and only beyond that settles
-onto the same trend. The two costs were modeled separately but not combined
-into a rule for choosing $\sigma$.
+estimate once the per-call overhead is amortized. On $20$ threads it keeps growing while the fine grid fits in the L3 cache, and only beyond that approaches the same trend. The two costs were modeled separately but not combined into a rule for choosing $\sigma$. The measurements only suggest, without testing it, that small multithreaded transforms benefit from a $\sigma$ that brings the fine grid close to the size of the L3 cache.
 
 The bin dimensions balance the sort against the spreading stage. Larger bins are
 faster to sort into, but they increase the average size of the subgrid that
@@ -79,8 +74,7 @@ ranked before the transform starts; the upsampling factor is not selected. The
 model estimates the total number of memory requests caused by writing back
 results and by spills out of cache during the sort and the spreading stage, and
 keeps the combination that minimizes them. This approach accelerated the sort
-and the spreading stage by $27\%$ on geometric average, but $8$ of the $54$ test
-transforms became slower on $20$ threads. The ranking is reliable where memory
+and the spreading stage by $27\%$ on geometric average. The ranking is reliable where memory
 traffic sets the time: on one thread the estimated and the measured optimum of
 $S_{\max}$ coincide, while on $10$ and $20$ threads the estimate misses the load
 imbalance that large subproblems cause, so its optimum lies away from the
@@ -132,9 +126,7 @@ points are clustered, as with the exponential distribution. The growth of cache
 misses was estimated by log-linear interpolation: for the subgrids between half
 and twice a thread's share of the L3 cache, and for the staging buffer between
 the size of L2 and twice that share. This estimate gave good results on this processor,
-but its ends may need to be adjusted on other machines. The estimate also
-ignores how evenly the work is divided among threads, and this load imbalance
-caused most of the slowdowns on $20$ threads.
+but its ends may need to be adjusted on other machines. The estimate also ignores how evenly the work is divided among threads, which matters for large subproblems.
 
 The upsampling factor was modeled but not selected: the spreading and the FFT
 cost models were validated separately, and the selection procedure leaves
