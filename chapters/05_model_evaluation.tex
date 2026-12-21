@@ -13,7 +13,7 @@ The chapter follows the order of the models. It first validates the two costs of
 
 \section{Evaluating the Upsampling Factor Models}
 
-The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are evaluated separately. The section first validates the spreading cost model against the spreading time measured on a single thread, where the cost follows the operation count. It then compares the FFT cost model with the FFT measured on one thread and on all threads, to show where the cost departs from the asymptotic estimate. All measurements were taken with Google Benchmark~\cite{googlebenchmark} on the platform of Section~\ref{sec:platform}.
+The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are evaluated separately. The section first validates the spreading cost model against the spreading time measured on a single thread, where the cost follows the operation count. It then compares the FFT cost model with FFTs measured in isolation on one thread and on $20$ threads, and with the FFT inside a complete transform as $\sigma$ varies. All measurements were taken on the platform of Section~\ref{sec:platform}, the isolated FFTs with Google Benchmark~\cite{googlebenchmark}.
 
 \subsection{Validating the Spreading Cost Model}
 \label{sec:validate_spreading}
@@ -285,7 +285,7 @@ The bin dimensions have many nonlinear effects on the performance of spreading a
 \section{Selection Algorithm Evaluation}
 \label{sec:selection_results}
 
-This section evaluates how much the models, combined, improve the performance of spreading. They are combined by the selection procedure of Section~\ref{sec:selection_algorithm}, which chooses the bin dimensions and $S_{\max}$ before a transform runs. The configurations it selects are compared with the library defaults on a set of test transforms that the procedure was not designed around. The section first describes these workloads and then the speedups that the selected configurations achieve.
+This section evaluates how much the models, combined, improve the performance of sorting and spreading. They are combined by the selection procedure of Section~\ref{sec:selection_algorithm}, which chooses the bin dimensions and $S_{\max}$ before a transform runs. The section first describes the test transforms and then compares the selected configurations with the library defaults.
 
 \subsection{Evaluation Workloads}
 \label{sec:eval_workloads}
