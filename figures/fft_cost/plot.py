@@ -43,6 +43,9 @@ PREC_NAME = {"f": "float", "d": "double"}
 IDEAL_STYLE = dict(color="#3f3f46", ls="-.", lw=1.5)  # neutral reference
 
 
+LABELS = {40: "20 thr"}
+
+
 def load_rows(csv_path: pathlib.Path) -> list:
     with open(csv_path, newline="") as f:
         rows = []
@@ -92,7 +95,7 @@ def main():
                 xs = [r["N"] for r in pts]
                 # Throughput in Mpoint/s: N^dim points over the cpu time.
                 ys = [(r["N"] ** dim) * 1e3 / r["cpu_time_ns"] for r in pts]
-                ax.plot(xs, ys, marker="o", label=f"{nthreads} thr",
+                ax.plot(xs, ys, marker="o", label=LABELS.get(nthreads, f"{nthreads} thr"),
                         color=color_of[nthreads])
 
             ns = sorted({r["N"] for r in subset})
