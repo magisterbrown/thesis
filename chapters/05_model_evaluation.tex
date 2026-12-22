@@ -13,7 +13,12 @@ The chapter follows the order of the models. It first validates the two costs of
 
 \section{Evaluating the Upsampling Factor Models}
 
-The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are evaluated separately. The section first validates the spreading cost model against the spreading time measured on a single thread, where the cost follows the operation count. It then compares the FFT cost model with FFTs measured in isolation on one thread and on $20$ threads, and with the FFT inside a complete transform as $\sigma$ varies. All measurements were taken on the platform of Section~\ref{sec:platform}, the isolated FFTs with Google Benchmark~\cite{googlebenchmark}.
+The cost model of the upsampling factor consists of two parts that move in opposite directions, the spreading work and the FFT, and they are evaluated separately. The section first describes the scope of the spreading cost model and then validates it against the spreading time measured on a single thread, where the cost follows the operation count. It then compares the FFT cost model with FFTs measured in isolation on one thread and on $20$ threads, and with the FFT inside a complete transform as $\sigma$ varies. All measurements were taken on the platform of Section~\ref{sec:platform}, the isolated FFTs with Google Benchmark~\cite{googlebenchmark}.
+
+\subsection{Scope of the Spreading Cost Model}
+\label{sec:spreading_model_scope}
+
+The spreading cost model of Section~\ref{spcost} is meant to be a simple model of the cost of spreading that can guide the choice of the upsampling factor. Its goal is to improve the performance of the more common two- and three-dimensional transforms, although in one-dimensional transforms the evaluation of the Horner polynomial can take a significant share of the time, as Section~\ref{sec:spreading_overheads} explains. The numbers of arithmetic and memory operations in the inner loop are proportional to each other, with about one load and one store for every fused multiply--add, so a single count describes both. The model should therefore hold in both cases identified in Section~\ref{sec:memory_bound}: on few threads, where spreading is compute bound, and on many threads, where it is memory bound.
 
 \subsection{Validating the Spreading Cost Model}
 \label{sec:validate_spreading}
