@@ -13,20 +13,13 @@ Changing the upsampling factor allows balancing the performance overhead between
 \subsection{Instruction Count During Spreading}
 \label{sec:spreading_overheads}
 
-The aim is a simple model of the cost of spreading that can guide the choice of the upsampling factor. From the instruction-level analysis of Table~\ref{tab:spread_steps}, it follows that the inner loop dominates all other steps, so the model counts only this step. The steps that do not depend on $\sigma$ add a constant overhead and can be omitted. Among the remaining steps, the cost of the inner loop grows as $w^d$, while the cost of the others grows at most linearly with $w$. In large two- and three-dimensional transforms, the cost of the inner loop therefore changes fastest as $\sigma$ varies. Only in one-dimensional transforms is the inner loop so short that the evaluation of the Horner polynomial can take a significant share of the time. However, the goal of the model is to improve the performance of the more common two- and three-dimensional transforms.
+Table~\ref{tab:spread_steps} counts the arithmetic and memory operations per point for each of the eight steps of spreading listed in Section~\ref{sec:spreading_stage}, every entry in the form \emph{number of operations}: \emph{operation type}. Here, $d$ is the number of dimensions and $W$ the width of a SIMD register in floating-point values. The quantities that depend on the upsampling factor are marked in red: the kernel width $w$, the number $N_C$ of coefficients of the polynomial that approximates the kernel, and the number of cells of the subgrid, which grows with $w$ because of the padding around the subproblem.
+
+From this analysis, it follows that the inner loop dominates all other steps, which is why it is set in bold in the table. The steps that do not depend on $\sigma$ add a constant overhead and can be omitted. Among the remaining steps, the cost of the inner loop grows as $w^d$, while the cost of the others grows at most linearly with $w$. In large two- and three-dimensional transforms, the cost of the inner loop therefore changes fastest as $\sigma$ varies. Only in one-dimensional transforms is the inner loop so short that the evaluation of the Horner polynomial can take a significant share of the time.
 
 Figure~\ref{fig:inner_vs_others} compares how the number of instructions per point changes in the inner loop and in the other steps as the upsampling factor varies. The numbers of arithmetic instructions and of load and store instructions are estimated from Table~\ref{tab:spread_steps}. The horizontal axis runs from high to low $\sigma$, so the number of instructions in the inner loop increases from left to right. The dotted line is proportional to the computational complexity of the FFT implementation. The exact number of FFT instructions cannot be counted, because FINUFFT supports different backends and the number varies between them. However, the asymptotic complexity of the FFT is always $\mathcal{O}(\tilde{N} \log \tilde{N})$, so a scaled $\tilde{N} \log \tilde{N}$ indicates the general trend. Here, $\tilde{N} = \mathrm{next235}(\sigma N)^d$ is the number of cells of the fine grid, as Section~\ref{sec:fft_cost} explains. Section~\ref{sec:validate_fft} compares this trend with the measured cost of the FFT. As $\sigma$ decreases, the cost of spreading increases while the cost of the FFT decreases, so there is a balance point between the two costs at which their sum is smallest.
 
 The two plots differ in the tolerance $\varepsilon$, which the user specifies: it is $10^{-6}$ in the first plot and $10^{-9}$ in the second. The tighter tolerance requires more computation: at $\sigma = 2$, the inner loop executes about $100$ arithmetic instructions per point for $\varepsilon = 10^{-9}$, but only about $60$ for $\varepsilon = 10^{-6}$. As $\sigma$ decreases, the number of instructions also starts to increase earlier: just below $\sigma = 1.9$ for $\varepsilon = 10^{-9}$, but only just below $\sigma = 1.8$ for $\varepsilon = 10^{-6}$. The reason is that a smaller $\varepsilon$ increases the numerator in Equation~\eqref{eq:kernel_width}. The kernel width $w$ is therefore larger and also grows faster as $\sigma$ decreases from $2$ to $1.25$.
-
-Finally, the numbers of arithmetic and memory operations in the inner loop are proportional to each other, with about one load and one store for every fused multiply--add, so a single count describes both. The model should therefore hold in both cases identified in Section~\ref{sec:memory_bound}: on few threads, where spreading is compute bound, and on many threads, where it is memory bound.
-
-\begin{figure}[ht]
-    \centering
-    \includegraphics[width=\textwidth]{figures/inner_vs_others/inner_vs_others.pdf}
-    \caption{Instructions per point as $\sigma$ decreases from $2$ to $1.25$.}
-    \label{fig:inner_vs_others}
-\end{figure}
 
 \begin{table}[ht]
     \centering
@@ -52,6 +45,13 @@ Finally, the numbers of arithmetic and memory operations in the inner loop are p
     \caption{Instructions per point for each step of spreading.}
     \label{tab:spread_steps}
 \end{table}
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\textwidth]{figures/inner_vs_others/inner_vs_others.pdf}
+    \caption{Instructions per point as $\sigma$ decreases from $2$ to $1.25$.}
+    \label{fig:inner_vs_others}
+\end{figure}
 
 \subsection{Proposed Spreading Cost Model}
 \label{spcost}
